@@ -1,0 +1,531 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slippi Replay Hub</title>
+<style>
+  :root {
+    --bg: #ffffff; --surface: #f6f7f9; --fg: #1b1b1b; --muted: #6b7280;
+    --line: #d9dce1; --accent: #3b6fd4; --accent-fg: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #131417; --surface: #1c1e22; --fg: #e8e8e8; --muted: #9aa0aa;
+      --line: #2e3138; --accent: #6b94ee; --accent-fg: #101114;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    background: var(--bg); color: var(--fg);
+    font: 15px/1.45 system-ui, -apple-system, sans-serif;
+    max-width: 1000px; margin: 0 auto; padding: 1.5rem 1rem 6rem;
+  }
+  h1 { font-size: 1.4rem; margin: 0 0 1rem; }
+  h3 { margin: 0 0 .8rem; }
+  .muted { color: var(--muted); }
+  .row { display: flex; align-items: center; gap: .5rem; margin: .5rem 0; }
+  .row > label { min-width: 70px; color: var(--muted); }
+  .row > input[type=text], .row > input[type=date], .row > select { flex: 1; }
+  .end { justify-content: flex-end; }
+
+  input, select, button {
+    font: inherit; color: var(--fg); background: var(--bg);
+    border: 1px solid var(--line); border-radius: 6px; padding: .4rem .65rem;
+  }
+  input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  button { cursor: pointer; }
+  button:hover { background: var(--surface); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+  button.primary:hover { filter: brightness(1.08); }
+
+  a.link { color: var(--accent); cursor: pointer; text-decoration: none; }
+  a.link:hover { text-decoration: underline; }
+
+  .panel {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+    padding: .8rem; margin-bottom: .8rem; display: flex; flex-wrap: wrap; gap: .4rem; align-items: center;
+  }
+  .panel input[type=text] { width: 140px; }
+  .panel label { display: flex; align-items: center; gap: .3rem; color: var(--muted); }
+
+  #crumbs { font-size: 1.1rem; margin: 1.2rem 0 .4rem; }
+  #tools { display: flex; align-items: center; gap: .6rem; min-height: 2.2rem; margin-bottom: .5rem; }
+
+  table { width: 100%; border-collapse: collapse; }
+  th {
+    text-align: left; font-weight: 500; font-size: .8rem; color: var(--muted);
+    text-transform: uppercase; letter-spacing: .04em; padding: .4rem .5rem; border-bottom: 1px solid var(--line);
+  }
+  td { padding: .65rem .5rem; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  tbody tr:hover { background: var(--surface); }
+  td.pick { width: 2rem; }
+  td.actions { text-align: right; white-space: nowrap; }
+  td.actions a { margin-left: .6rem; }
+  .win { font-weight: 600; }
+  .badge {
+    font-size: .7rem; padding: .05rem .4rem; border: 1px solid var(--line);
+    border-radius: 99px; color: var(--muted); margin-left: .4rem; vertical-align: middle;
+  }
+
+  #pager { display: flex; align-items: center; justify-content: space-between; margin-top: .8rem; color: var(--muted); }
+  #pager .pages { display: flex; align-items: center; gap: .6rem; }
+  button:disabled { opacity: .45; cursor: default; }
+  #bar {
+    position: fixed; left: 0; right: 0; bottom: 0; display: none; justify-content: center;
+    align-items: center; gap: .5rem; padding: .7rem; background: var(--bg); border-top: 1px solid var(--line);
+  }
+  dialog {
+    background: var(--bg); color: var(--fg); border: 1px solid var(--line);
+    border-radius: 12px; width: min(540px, 92vw); padding: 1.3rem;
+  }
+  dialog::backdrop { background: rgba(0, 0, 0, .5); }
+  .side { border: 1px solid var(--line); border-radius: 8px; padding: .5rem .7rem; margin: .5rem 0; }
+</style>
+
+<h1>Slippi Replay Hub</h1>
+
+<div class="panel">
+  <input type="file" id="files" multiple accept=".slp">
+  <button id="up">Upload</button>
+  <span id="st" class="muted"></span>
+</div>
+
+<div class="panel" id="searchPanel" style="display:none">
+  <input type="text" id="player" placeholder="Tag or code">
+  <input type="text" id="char" placeholder="Character">
+  <input type="text" id="stage" placeholder="Stage">
+  <input type="text" id="evt" placeholder="Event">
+  <label><input type="checkbox" id="unsorted"> No set yet</label>
+  <button id="go" class="primary">Search</button>
+</div>
+
+<nav id="crumbs"></nav>
+<div id="tools"></div>
+
+<table>
+  <thead><tr><th><th>Name<th>Details<th>Date<th></tr></thead>
+  <tbody id="list"></tbody>
+</table>
+<div id="pager"></div>
+
+<div id="bar">
+  <span id="cnt" class="muted"></span>
+  <button id="bFolder" class="primary">Add to folder</button>
+  <button id="bSet">Add games to set</button>
+  <button id="bRemove">Remove from this folder</button>
+  <button id="bDelete">Delete</button>
+  <button id="bClear">Clear</button>
+</div>
+
+<dialog id="fd">
+  <h3>Add to folder</h3>
+  <div class="row"><label>Folder</label><select id="fsel"></select></div>
+  <div class="row end"><button id="fcancel">Cancel</button><button id="fsave" class="primary">Add</button></div>
+</dialog>
+
+<dialog id="sd">
+  <h3>Add <span id="sn"></span> to a set</h3>
+  <div class="row">
+    <label><input type="radio" name="mode" value="new" checked> New set</label>
+    <label><input type="radio" name="mode" value="old"> Existing set</label>
+  </div>
+  <div id="nf">
+    <div class="row"><label>Label</label><input type="text" id="label"></div>
+    <div class="row"><label>Event</label><input type="text" id="event"></div>
+    <div class="row"><label>Date</label><input type="date" id="date"></div>
+  </div>
+  <div id="of" style="display:none">
+    <div class="row"><label>Set</label><select id="oset"></select></div>
+  </div>
+  <h4 style="margin:1rem 0 0">Players</h4>
+  <div class="muted">Tags are only labels from the replay. Pick or type the real player for each side.</div>
+  <div id="sides"></div>
+  <datalist id="pl"></datalist>
+  <div class="row end"><button id="scancel">Cancel</button><button id="ssave" class="primary">Save</button></div>
+</dialog>
+
+<dialog id="ed">
+  <h3>Edit set</h3>
+  <div class="row"><label>Label</label><input type="text" id="el"></div>
+  <div class="row"><label>Event</label><input type="text" id="ee"></div>
+  <div class="row"><label>Date</label><input type="date" id="edt"></div>
+  <div class="row">
+    <label>Link</label>
+    <input type="text" id="eu" placeholder="start.gg or parry.gg link">
+    <button id="elook">Look up</button>
+  </div>
+  <div class="muted" id="elk" style="min-height:1.3em"></div>
+  <div class="row end"><button id="ecancel">Cancel</button><button id="esave" class="primary">Save</button></div>
+</dialog>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const get = url => fetch(url).then(r => r.json());
+const api = (url, body, method = "POST") =>
+  fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+    .then(r => r.json());
+
+let view = { mode: "folder", id: null };
+let games = [], sides = [], players = [];
+let editId = null, editSource = null;
+const PAGE_SIZE = 50;
+
+// Fetches one page of games and the total match count (from the X-Total-Count header).
+async function getGamesPage(params, page) {
+  const qs = (params ? params + "&" : "") + `page=${page}&per_page=${PAGE_SIZE}`;
+  const r = await fetch("/api/games?" + qs);
+  return { items: await r.json(), total: +r.headers.get("X-Total-Count") || 0 };
+}
+
+// ---------- rendering helpers ----------
+const eventLink = (name, url) => {
+  if (!name) return "";
+  if (url && /^https?:/.test(url))
+    return `<a class="link" href="${esc(url)}" target="_blank" rel="noopener" title="Open event page">${esc(name)}</a>`;
+  return esc(name);
+};
+
+const formatGame = g => g.players.map(p => {
+  const name = p.player_name
+    ? esc(p.player_name)
+    : `<span class="muted">${esc(p.tag || p.code || "Port " + p.port)}</span>`;
+  return `<span class="${p.won ? "win" : ""}">${name} (${esc(p.character)})</span>`;
+}).join(" vs ");
+
+const checkbox = (kind, id) => `<input type="checkbox" class="pick" data-k="${kind}" data-id="${id}">`;
+const row = (pick, name, details, date, actions) =>
+  `<tr><td class="pick">${pick || ""}<td>${name}<td class="muted">${details || ""}<td class="muted">${date || ""}<td class="actions">${actions || ""}</tr>`;
+const picked = () => [...document.querySelectorAll(".pick:checked")]
+  .map(c => ({ kind: c.dataset.k, id: +c.dataset.id }));
+
+async function render() {
+  let crumbs = `<a class="link" data-home>My Hub</a>`;
+  let tools = "", html = "", pagerHtml = "", folders = [], sets = [], list = [], smart = false;
+
+  if (view.mode === "folder") {
+    const d = await get("/api/browse" + (view.id ? "?folder_id=" + view.id : ""));
+    crumbs += d.breadcrumb.map(c => ` / <a class="link" data-f="${c.id}">${esc(c.name)}</a>`).join("");
+    folders = d.folders; sets = d.sets; list = d.games; smart = !!d.query;
+    if (d.query) {
+      const extra = await get("/api/games?" + d.query);
+      const have = new Set(list.map(g => g.id));
+      list = list.concat(extra.filter(g => !have.has(g.id)));
+      crumbs += ` <span class="badge">smart</span>`;
+    }
+    tools = `<button data-newf>New folder</button> <a class="link" data-all>All games</a>`;
+
+  } else if (view.mode === "set") {
+    const info = (await get("/api/sets")).find(s => s.id === view.id) || {};
+    crumbs += ` / ${esc(info.label || view.label)}`;
+    if (info.event) crumbs += ` <span class="muted">&middot; ${eventLink(info.event, info.event_url)}</span>`;
+    list = await get("/api/games?set_id=" + view.id);
+    tools = `<a class="link" data-back>Back</a>
+             <button data-eset="${esc(JSON.stringify(info))}">Edit set</button>
+             <button data-addset="${view.id}">Add set to folder</button>`;
+
+  } else {
+    crumbs += " / " + (view.title || "Search results");
+    const page = view.page || 1;
+    const res = await getGamesPage(view.params, page);
+    const pages = Math.max(1, Math.ceil(res.total / PAGE_SIZE));
+    if (!res.items.length && page > 1) { view.page = pages; return render(); }
+    list = res.items;
+    const from = res.total ? (page - 1) * PAGE_SIZE + 1 : 0;
+    const to = Math.min(page * PAGE_SIZE, res.total);
+    pagerHtml = `<span>${from}-${to} of ${res.total}</span>
+      <span class="pages">
+        <button data-page="${page - 1}" ${page <= 1 ? "disabled" : ""}>Previous</button>
+        <span>Page ${page} of ${pages}</span>
+        <button data-page="${page + 1}" ${page >= pages ? "disabled" : ""}>Next</button>
+      </span>`;
+    tools = `<a class="link" data-back>Back</a>` +
+            (view.params ? ` <button data-savesearch>Save as smart folder</button>` : "");
+  }
+
+  html += folders.map(f => row("",
+    `<a class="link" data-f="${f.id}">${esc(f.name)}</a>${f.smart ? `<span class="badge">smart</span>` : ""}`,
+    esc(f.filter_qs || "Folder"), "",
+    `<a class="link" data-ren="${f.id}">Rename</a>` +
+    (f.smart ? `<a class="link" data-filt="${f.id}" data-q="${esc(f.filter_qs)}" data-name="${esc(f.name)}">Filter</a>` : "") +
+    `<a class="link" data-del="${f.id}">Delete</a>`)).join("");
+
+  html += sets.map(s => row(checkbox("set", s.id),
+    `<a class="link" data-s="${s.id}" data-label="${esc(s.label)}">${esc(s.label)}</a>`,
+    `${s.games} game${s.games === 1 ? "" : "s"}${s.event ? " &middot; " + eventLink(s.event, s.event_url) : ""}`,
+    (s.played_on || "").slice(0, 10),
+    `<a class="link" data-eset="${esc(JSON.stringify(s))}">Edit</a>`)).join("");
+
+  games = list;
+  html += list.map(g => row(checkbox("game", g.id), formatGame(g),
+    esc(g.stage) + (g.set_label ? " &middot; " + esc(g.set_label) : ""),
+    (g.played_at || "").slice(0, 10))).join("");
+
+  $("crumbs").innerHTML = crumbs;
+  $("tools").innerHTML = tools;
+  $("pager").innerHTML = pagerHtml;
+  const searching = view.mode === "search";
+  $("searchPanel").style.display = searching ? "" : "none";
+  if (!searching) {
+    ["player", "char", "stage", "evt"].forEach(id => $(id).value = "");
+    $("unsorted").checked = false;
+  }
+  $("list").innerHTML = html || `<tr><td colspan="5" class="muted">Nothing here yet.</tr>`;
+  $("bRemove").style.display = (view.mode === "folder" && view.id && !smart) ? "" : "none";
+  updateBar();
+}
+
+function updateBar() {
+  const n = picked().length;
+  $("bar").style.display = n ? "flex" : "none";
+  $("cnt").textContent = n + " selected";
+  $("bSet").style.display = picked().some(i => i.kind === "game") ? "" : "none";
+}
+
+// ---------- navigation and row actions ----------
+document.body.addEventListener("click", async e => {
+  const d = e.target.dataset;
+  if (e.target.classList.contains("pick")) return updateBar();
+
+  if ("home" in d) { view = { mode: "folder", id: null }; render(); }
+  else if (d.f) { view = { mode: "folder", id: +d.f }; render(); }
+  else if (d.s) { view = { mode: "set", id: +d.s, label: d.label, back: view }; render(); }
+  else if ("all" in d) { view = { mode: "search", params: "", title: "All games", back: view }; render(); }
+  else if ("back" in d) { view = view.back || { mode: "folder", id: null }; render(); }
+  else if ("newf" in d) {
+    const name = prompt("Folder name");
+    if (name) { await api("/api/folders", { name, parent_id: view.id }); render(); }
+  }
+  else if (d.ren) {
+    const name = prompt("New name");
+    if (name) { await api("/api/folders/" + d.ren, { name }, "PATCH"); render(); }
+  }
+  else if (d.del) {
+    if (confirm("Delete this folder and its subfolders? Sets and games are kept.")) {
+      await fetch("/api/folders/" + d.del, { method: "DELETE" }); render();
+    }
+  }
+  else if ("savesearch" in d) {
+    const name = prompt("Smart folder name");
+    if (name) { await api("/api/folders", { name, filter_qs: view.params }); view = { mode: "folder", id: null }; render(); }
+  }
+  else if (d.filt) {
+    const q = prompt("Smart folder filter (for example: char=falco&vs_char=sheik)", d.q);
+    if (q !== null) { await api("/api/folders/" + d.filt, { name: d.name, filter_qs: q }, "PATCH"); render(); }
+  }
+  else if (d.page) { view.page = +d.page; render(); }
+  else if (d.eset) openEdit(JSON.parse(d.eset));
+  else if (d.addset) openFolderPicker([{ kind: "set", id: +d.addset }]);
+});
+
+$("bClear").onclick = () => {
+  document.querySelectorAll(".pick").forEach(c => c.checked = false);
+  updateBar();
+};
+
+$("bRemove").onclick = async () => {
+  await api(`/api/folders/${view.id}/items/remove`, { items: picked() });
+  render();
+};
+
+$("bDelete").onclick = async () => {
+  const items = picked();
+  const gameIds = items.filter(i => i.kind === "game").map(i => i.id);
+  const setIds = items.filter(i => i.kind === "set").map(i => i.id);
+  const parts = [];
+  if (gameIds.length) parts.push(`permanently delete ${gameIds.length} replay file(s)`);
+  if (setIds.length) parts.push(`delete ${setIds.length} set(s) (their games are kept and return to "no set yet")`);
+  if (!confirm("This will " + parts.join(" and ") + ". Continue?")) return;
+  if (gameIds.length) await api("/api/games/delete", { ids: gameIds });
+  for (const id of setIds) await fetch("/api/sets/" + id, { method: "DELETE" });
+  render();
+};
+
+// ---------- search and upload ----------
+$("go").onclick = () => {
+  const params = new URLSearchParams();
+  const fields = { player: "player", char: "char", stage: "stage", event: "evt" };
+  for (const [param, id] of Object.entries(fields)) if ($(id).value) params.set(param, $(id).value);
+  if ($("unsorted").checked) params.set("unsorted", "true");
+  view = {
+    mode: "search", params: params.toString(),
+    title: params.toString() ? "Search results" : "All games",
+    back: view.mode === "search" ? view.back : view,
+  };
+  render();
+};
+
+$("up").onclick = async () => {
+  const files = [...$("files").files];
+  let ok = 0, dup = 0, bad = 0;
+  for (const [i, f] of files.entries()) {
+    $("st").textContent = ` Uploading ${i + 1} of ${files.length}`;
+    const body = new FormData();
+    body.append("file", f);
+    try {
+      const r = await (await fetch("/api/upload", { method: "POST", body })).json();
+      if (r.status === "ok") ok++; else if (r.status === "duplicate") dup++; else bad++;
+    } catch { bad++; }
+  }
+  $("st").textContent = ` ${ok} added, ${dup} duplicate, ${bad} failed`;
+  render();
+};
+
+// ---------- add to folder ----------
+async function openFolderPicker(items) {
+  const folders = await get("/api/folders");
+  if (!folders.length) return alert("Create a folder first (New folder on the home screen).");
+  const byId = Object.fromEntries(folders.map(f => [f.id, f]));
+  const path = f => f.parent_id && byId[f.parent_id] ? path(byId[f.parent_id]) + " / " + f.name : f.name;
+  $("fsel").innerHTML = folders.map(f => `<option value="${f.id}">${esc(path(f))}</option>`).join("");
+  $("fd").dataset.items = JSON.stringify(items);
+  $("fd").showModal();
+}
+$("bFolder").onclick = () => openFolderPicker(picked());
+$("fcancel").onclick = () => $("fd").close();
+$("fsave").onclick = async () => {
+  await api(`/api/folders/${$("fsel").value}/items`, { items: JSON.parse($("fd").dataset.items) });
+  $("fd").close();
+  render();
+};
+
+// ---------- add games to a set (with player assignment) ----------
+document.querySelectorAll("input[name=mode]").forEach(r => r.onchange = () => {
+  const isNew = document.querySelector("input[name=mode]:checked").value === "new";
+  $("nf").style.display = isNew ? "" : "none";
+  $("of").style.display = isNew ? "none" : "";
+});
+
+$("bSet").onclick = async () => {
+  try {
+    const ids = picked().filter(i => i.kind === "game").map(i => i.id);
+    const chosen = games.filter(g => ids.includes(g.id));
+    if (!chosen.length) return;
+
+    $("sn").textContent = ids.length + " game" + (ids.length > 1 ? "s" : "");
+    const [playerList, setList] = await Promise.all([get("/api/players"), get("/api/sets")]);
+    players = playerList;
+    $("pl").innerHTML = players.map(p => `<option value="${esc(p.name)}">`).join("");
+    $("oset").innerHTML = setList.map(s => `<option value="${s.id}">${esc(s.label)} (${s.games})</option>`).join("");
+
+    // Sides come from the first selected game: match by tag when tags are distinct, otherwise by port.
+    const slots = chosen[0].players;
+    const tags = slots.map(p => (p.tag || "").toLowerCase());
+    const byTag = tags.every(Boolean) && new Set(tags).size === slots.length;
+    sides = slots.map(p => ({
+      key: byTag ? { tag: p.tag } : { port: p.port },
+      label: `${p.tag || "Port " + p.port} (${p.character})`,
+      current: p.player_name || "",
+    }));
+    if (byTag) {
+      await Promise.all(sides.map(async s => {
+        if (s.current) return;
+        const hints = await get("/api/tag-suggestions?tag=" + encodeURIComponent(s.key.tag));
+        if (hints.length) s.current = hints[0].name;
+      }));
+    }
+
+    $("sides").innerHTML = sides.map((s, i) => `
+      <div class="side">
+        <div class="muted">${esc(s.label)}${byTag ? "" : " (matched by port)"}</div>
+        <div class="row"><label>Player</label>
+          <input type="text" list="pl" data-i="${i}" value="${esc(s.current)}" placeholder="Type a name; new names are created">
+        </div>
+      </div>`).join("");
+
+    $("label").value = sides.map(s => s.current || s.key.tag || "").filter(Boolean).join(" vs ");
+    $("date").value = (chosen[0].played_at || "").slice(0, 10);
+    $("sd").dataset.ids = JSON.stringify(ids);
+    $("sd").showModal();
+  } catch (err) {
+    alert("Could not open the dialog: " + err.message);
+  }
+};
+
+$("scancel").onclick = () => $("sd").close();
+
+$("ssave").onclick = async () => {
+  try {
+    const ids = JSON.parse($("sd").dataset.ids);
+    const mode = document.querySelector("input[name=mode]:checked").value;
+    if (mode === "new" && !$("label").value.trim()) return alert("Give the set a label.");
+
+    const assignments = [];
+    for (const input of document.querySelectorAll("#sides input[data-i]")) {
+      const name = input.value.trim();
+      if (!name) continue;
+      let player = players.find(p => p.name.toLowerCase() === name.toLowerCase());
+      if (!player) { player = await api("/api/players", { name }); players.push(player); }
+      assignments.push({ player_id: player.id, ...sides[+input.dataset.i].key });
+    }
+
+    if (mode === "new") {
+      await api("/api/sets", {
+        label: $("label").value.trim(), event: $("event").value || null,
+        played_on: $("date").value || null, game_ids: ids, assignments,
+      });
+    } else {
+      await api(`/api/sets/${$("oset").value}/games`, { game_ids: ids, assignments });
+    }
+    $("sd").close();
+    render();
+  } catch (err) {
+    alert("Save failed: " + err.message);
+  }
+};
+
+// ---------- edit set ----------
+function openEdit(s) {
+  editId = s.id;
+  editSource = s.source || null;
+  $("el").value = s.label || "";
+  $("ee").value = s.event || "";
+  $("edt").value = (s.played_on || "").slice(0, 10);
+  $("eu").value = s.event_url || "";
+  $("elk").textContent = "";
+  $("ed").showModal();
+}
+$("ecancel").onclick = () => $("ed").close();
+
+$("elook").onclick = async () => {
+  $("elk").textContent = "Looking up";
+  try {
+    const r = await fetch("/api/lookup-link", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: $("eu").value }),
+    });
+    const d = await r.json();
+    if (!r.ok) { $("elk").textContent = "Error: " + (d.detail || "lookup failed"); return; }
+    editSource = d.source;
+    if (d.looked_up) {
+      $("ee").value = d.event;
+      if (d.date) $("edt").value = d.date;
+      $("elk").textContent = "Filled from start.gg. Check the details, then save.";
+    } else {
+      $("elk").textContent = d.source === "parrygg"
+        ? "Saved as a parry.gg link. Enter the event name and date yourself."
+        : "The link will be saved as is.";
+    }
+  } catch (err) {
+    $("elk").textContent = "Error: " + err.message;
+  }
+};
+
+$("esave").onclick = async () => {
+  const r = await fetch("/api/sets/" + editId, {
+    method: "PATCH", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      label: $("el").value.trim(), event: $("ee").value.trim() || null,
+      played_on: $("edt").value || null, event_url: $("eu").value.trim() || null, source: editSource,
+    }),
+  });
+  if (!r.ok) return alert("Save failed");
+  if (view.mode === "set") view.label = $("el").value.trim();
+  $("ed").close();
+  render();
+};
+
+$("searchPanel").addEventListener("keydown", e => { if (e.key === "Enter") $("go").click(); });
+
+render();
+</script>

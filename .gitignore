@@ -1,0 +1,19 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Secrets
+.env
+
+# macOS
+.DS_Store
+
+# Replays and media
+testreplays/
+data/
+*.slp
+*.mp4
+*.m3u8
+*.ts
+.env

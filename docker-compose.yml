@@ -10,5 +10,20 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
 
+  api:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql+psycopg://slp:slp@db:5432/slp
+      STARTGG_TOKEN: ${STARTGG_TOKEN:-}
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/data
+      - ./backend:/app
+    depends_on:
+      - db
+    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+    
+
 volumes:
   pgdata:
