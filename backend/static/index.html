@@ -132,6 +132,7 @@
     <div class="row"><label>Label</label><input type="text" id="label"></div>
     <div class="row"><label>Event</label><input type="text" id="event"></div>
     <div class="row"><label>Date</label><input type="date" id="date"></div>
+    <div class="row"><label>Link</label><input type="text" id="nu" placeholder="start.gg link (fills in event and date)"></div>
   </div>
   <div id="of" style="display:none">
     <div class="row"><label>Set</label><select id="oset"></select></div>
@@ -176,6 +177,27 @@ async function getGamesPage(params, page) {
   const qs = (params ? params + "&" : "") + `page=${page}&per_page=${PAGE_SIZE}`;
   const r = await fetch("/api/games?" + qs);
   return { items: await r.json(), total: +r.headers.get("X-Total-Count") || 0 };
+}
+
+// If a link is given (or was pasted into the Event box), look it up so the title and date are filled in.
+async function resolveEvent(eventText, linkText, dateText) {
+  let url = (linkText || "").trim();
+  let event = (eventText || "").trim();
+  if (!url && /^https?:\/\//.test(event)) { url = event; event = ""; }
+  const out = { event: event || null, date: dateText || null, url: url || null, source: null };
+  if (!url) return out;
+  try {
+    const r = await fetch("/api/lookup-link", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }),
+    });
+    const d = await r.json();
+    if (r.ok) {
+      out.source = d.source;
+      if (d.looked_up && !out.event) out.event = d.event;
+      if (d.looked_up && !out.date && d.date) out.date = d.date;
+    }
+  } catch { /* keep what was typed */ }
+  return out;
 }
 
 // ---------- rendering helpers ----------
@@ -460,10 +482,12 @@ $("ssave").onclick = async () => {
     }
 
     if (mode === "new") {
-      await api("/api/sets", {
-        label: $("label").value.trim(), event: $("event").value || null,
-        played_on: $("date").value || null, game_ids: ids, assignments,
+      const ev = await resolveEvent($("event").value, $("nu").value, $("date").value);
+      const made = await api("/api/sets", {
+        label: $("label").value.trim(), event: ev.event,
+        played_on: ev.date, game_ids: ids, assignments,
       });
+      if (ev.url) await api("/api/sets/" + made.id, { event_url: ev.url, source: ev.source }, "PATCH");
     } else {
       await api(`/api/sets/${$("oset").value}/games`, { game_ids: ids, assignments });
     }
@@ -512,11 +536,12 @@ $("elook").onclick = async () => {
 };
 
 $("esave").onclick = async () => {
+  const ev = await resolveEvent($("ee").value, $("eu").value, $("edt").value);
   const r = await fetch("/api/sets/" + editId, {
     method: "PATCH", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      label: $("el").value.trim(), event: $("ee").value.trim() || null,
-      played_on: $("edt").value || null, event_url: $("eu").value.trim() || null, source: editSource,
+      label: $("el").value.trim(), event: ev.event, played_on: ev.date,
+      event_url: ev.url, source: ev.source || editSource,
     }),
   });
   if (!r.ok) return alert("Save failed");
