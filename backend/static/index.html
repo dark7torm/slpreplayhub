@@ -36,20 +36,60 @@
   button:hover { background: var(--surface); }
   button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
   button.primary:hover { filter: brightness(1.08); }
+  button:disabled { opacity: .45; cursor: default; }
 
   a.link { color: var(--accent); cursor: pointer; text-decoration: none; }
   a.link:hover { text-decoration: underline; }
 
+  /* top navigation */
+  #topnav {
+    position: sticky; top: 0; z-index: 5;
+    display: flex; gap: 1.2rem; align-items: center;
+    padding: .6rem 0; margin: 0 0 .8rem;
+    background: var(--bg); border-bottom: 1px solid var(--line);
+  }
+  #topnav a.active { color: var(--fg); font-weight: 600; border-bottom: 2px solid var(--accent); padding-bottom: .55rem; margin-bottom: -.7rem; }
+
+  /* panels */
   .panel {
     background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
     padding: .8rem; margin-bottom: .8rem; display: flex; flex-wrap: wrap; gap: .4rem; align-items: center;
+    overflow: visible;                              /* keeps the character dropdown from being clipped */
   }
   .panel input[type=text] { width: 140px; }
   .panel label { display: flex; align-items: center; gap: .3rem; color: var(--muted); }
 
+  /* character dropdown */
+  .character-dropdown { position: relative; width: 220px; min-width: 220px; flex: 0 0 220px; align-self: center; z-index: 10; }
+  .character-dropdown summary {
+    cursor: pointer; padding: .3rem .65rem; border: 1px solid var(--line); border-radius: 6px;
+    background: var(--bg); list-style: none; display: flex; align-items: center; gap: .25rem;
+    min-height: 40px; overflow: hidden;
+  }
+  .character-dropdown summary::-webkit-details-marker { display: none; }
+  .character-dropdown summary::after { content: "▾"; margin-left: auto; flex-shrink: 0; }
+  .character-dropdown[open] summary::after { content: "▴"; }
+  .selected-character-icons { display: flex; align-items: center; gap: .25rem; overflow: hidden; }
+  .selected-character-icon { width: 27px; height: 27px; object-fit: contain; flex-shrink: 0; }
+  .character-gnw { filter: brightness(0); }
+  .character-picker {
+    position: absolute; top: calc(100% + 5px); left: 0; width: 100%;
+    max-height: 250px; overflow-y: auto; overflow-x: hidden;
+    display: none; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem;
+    padding: .6rem; border: 1px solid var(--line); border-radius: 8px;
+    background: var(--bg); box-shadow: 0 5px 15px rgba(0,0,0,.35); z-index: 100;
+  }
+  .character-dropdown[open] .character-picker { display: grid; }
+  .character-picker label { display: flex; align-items: center; gap: .4rem; cursor: pointer; white-space: nowrap; font-size: .85rem; }
+  .character-picker label img { width: 28px; height: 28px; object-fit: contain; flex-shrink: 0; }
+  .character-picker input[type=checkbox] { margin: 0; flex-shrink: 0; }
+
+  /* page title and tool row */
   #crumbs { font-size: 1.1rem; margin: 1.2rem 0 .4rem; }
+  #crumbs:empty { display: none; }
   #tools { display: flex; align-items: center; gap: .6rem; min-height: 2.2rem; margin-bottom: .5rem; }
 
+  /* table */
   table { width: 100%; border-collapse: collapse; }
   th {
     text-align: left; font-weight: 500; font-size: .8rem; color: var(--muted);
@@ -66,9 +106,10 @@
     border-radius: 99px; color: var(--muted); margin-left: .4rem; vertical-align: middle;
   }
 
+  textarea { width: 100%; min-height: 90px; font: 13px/1.4 ui-monospace, monospace; color: var(--fg);
+             background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: .5rem; }
   #pager { display: flex; align-items: center; justify-content: space-between; margin-top: .8rem; color: var(--muted); }
   #pager .pages { display: flex; align-items: center; gap: .6rem; }
-  button:disabled { opacity: .45; cursor: default; }
   #bar {
     position: fixed; left: 0; right: 0; bottom: 0; display: none; justify-content: center;
     align-items: center; gap: .5rem; padding: .7rem; background: var(--bg); border-top: 1px solid var(--line);
@@ -82,20 +123,68 @@
 </style>
 
 <h1>Slippi Replay Hub</h1>
+<nav id="topnav"></nav>
 
 <div class="panel">
-  <input type="file" id="files" multiple accept=".slp">
-  <button id="up">Upload</button>
-  <span id="st" class="muted"></span>
+  <input type="file" id="zfile" accept=".zip">
+  <input type="text" id="ztags" placeholder="'KBK, MCK, etc.'">
+  <details class="character-dropdown" id="charDropdown">
+    <summary id="charSummary">Select your character(s)</summary>
+    <div id="zchars" class="character-picker">
+      <label><input type="checkbox" value="Captain Falcon"><img src="/static/characters/CaptainFalcon.webp" alt="Captain Falcon"></label>
+      <label><input type="checkbox" value="Donkey Kong"><img src="/static/characters/DonkeyKong.webp" alt="Donkey Kong"></label>
+      <label><input type="checkbox" value="Fox"><img src="/static/characters/fox.webp" alt="Fox"></label>
+      <label><input type="checkbox" value="Mr. Game & Watch"><img src="/static/characters/gnw.webp" alt="Game & Watch" class="character-gnw"></label>
+      <label><input type="checkbox" value="Kirby"><img src="/static/characters/kirby.webp" alt="Kirby"></label>
+      <label><input type="checkbox" value="Bowser"><img src="/static/characters/Bowser.webp" alt="Bowser"></label>
+      <label><input type="checkbox" value="Link"><img src="/static/characters/link.webp" alt="Link"></label>
+      <label><input type="checkbox" value="Luigi"><img src="/static/characters/luigi.webp" alt="Luigi"></label>
+      <label><input type="checkbox" value="Mario"><img src="/static/characters/mario.webp" alt="Mario"></label>
+      <label><input type="checkbox" value="Marth"><img src="/static/characters/marth.webp" alt="Marth"></label>
+      <label><input type="checkbox" value="Mewtwo"><img src="/static/characters/mewtwo.webp" alt="Mewtwo"></label>
+      <label><input type="checkbox" value="Ness"><img src="/static/characters/ness.webp" alt="Ness"></label>
+      <label><input type="checkbox" value="Peach"><img src="/static/characters/peach.webp" alt="Peach"></label>
+      <label><input type="checkbox" value="Pichu"><img src="/static/characters/pichu.webp" alt="Pichu"></label>
+      <label><input type="checkbox" value="Pikachu"><img src="/static/characters/pikachu.webp" alt="Pikachu"></label>
+      <label><input type="checkbox" value="Ice Climbers"><img src="/static/characters/ics.webp" alt="Ice Climbers"></label>
+      <label><input type="checkbox" value="Jigglypuff"><img src="/static/characters/puff.webp" alt="Jigglypuff"></label>
+      <label><input type="checkbox" value="Samus"><img src="/static/characters/samus.webp" alt="Samus"></label>
+      <label><input type="checkbox" value="Yoshi"><img src="/static/characters/yoshi.webp" alt="Yoshi"></label>
+      <label><input type="checkbox" value="Zelda"><img src="/static/characters/zelda.webp" alt="Zelda"></label>
+      <label><input type="checkbox" value="Sheik"><img src="/static/characters/sheik.webp" alt="Sheik"></label>
+      <label><input type="checkbox" value="Falco"><img src="/static/characters/Falco.webp" alt="Falco"></label>
+      <label><input type="checkbox" value="Young Link"><img src="/static/characters/ylink.webp" alt="Young Link"></label>
+      <label><input type="checkbox" value="Dr. Mario"><img src="/static/characters/DoctorMario.webp" alt="Dr. Mario"></label>
+      <label><input type="checkbox" value="Roy"><img src="/static/characters/roy.webp" alt="Roy"></label>
+      <label><input type="checkbox" value="Ganondorf"><img src="/static/characters/ganon.webp" alt="Ganondorf"></label>
+    </div>
+  </details>
+
+  <input type="text" id="zname" placeholder="My Player Name">
+  <button id="zgo">Import tournament zip</button>
+  <span id="zst" class="muted"></span>
 </div>
 
+<div class="panel" id="sqlPanel" style="display:none">
+  <textarea id="sqlq" placeholder="SELECT g.id AS game_id, g.stage, p.character&#10;FROM games g JOIN game_players p ON p.game_id = g.id&#10;WHERE p.character = 'Falco'"></textarea>
+  <button id="sqlrun" class="primary">Run</button>
+  <span class="muted">Read-only. Include a game_id column to list the matching files below.</span>
+</div>
+<div id="sqlOut"></div>
+
 <div class="panel" id="searchPanel" style="display:none">
-  <input type="text" id="player" placeholder="Tag or code">
-  <input type="text" id="char" placeholder="Character">
-  <input type="text" id="stage" placeholder="Stage">
-  <input type="text" id="evt" placeholder="Event">
+  <details class="character-dropdown" id="sCharDropdown">
+    <summary id="sCharSummary">Any character</summary>
+    <div id="schars" class="character-picker"></div>
+  </details>
+  <select id="sidmode" title="Tag: the in-game tag (offline sets). Code: the Slippi connect code (online).">
+    <option value="tag">Tag (offline)</option>
+    <option value="code">Code (online)</option>
+  </select>
+  <input type="text" id="player" placeholder="Tag">
+  <select id="stage"><option value="">Any stage</option></select>
+  <select id="evt"><option value="">Any event</option></select>
   <label><input type="checkbox" id="unsorted"> No set yet</label>
-  <button id="go" class="primary">Search</button>
 </div>
 
 <nav id="crumbs"></nav>
@@ -109,18 +198,12 @@
 
 <div id="bar">
   <span id="cnt" class="muted"></span>
-  <button id="bFolder" class="primary">Add to folder</button>
-  <button id="bSet">Add games to set</button>
-  <button id="bRemove">Remove from this folder</button>
+  <button id="bSet" class="primary">Add games to set</button>
+  <button id="bDownload">Download</button>
+  <button id="bShare">Share link</button>
   <button id="bDelete">Delete</button>
   <button id="bClear">Clear</button>
 </div>
-
-<dialog id="fd">
-  <h3>Add to folder</h3>
-  <div class="row"><label>Folder</label><select id="fsel"></select></div>
-  <div class="row end"><button id="fcancel">Cancel</button><button id="fsave" class="primary">Add</button></div>
-</dialog>
 
 <dialog id="sd">
   <h3>Add <span id="sn"></span> to a set</h3>
@@ -132,7 +215,7 @@
     <div class="row"><label>Label</label><input type="text" id="label"></div>
     <div class="row"><label>Event</label><input type="text" id="event"></div>
     <div class="row"><label>Date</label><input type="date" id="date"></div>
-    <div class="row"><label>Link</label><input type="text" id="nu" placeholder="start.gg link (fills in event and date)"></div>
+    <div class="row"><label>Link</label><input type="text" id="nu" placeholder="start.gg/parry.gg link"></div>
   </div>
   <div id="of" style="display:none">
     <div class="row"><label>Set</label><select id="oset"></select></div>
@@ -151,7 +234,7 @@
   <div class="row"><label>Date</label><input type="date" id="edt"></div>
   <div class="row">
     <label>Link</label>
-    <input type="text" id="eu" placeholder="start.gg or parry.gg link">
+    <input type="text" id="eu" placeholder="start.gg/parry.gg link">
     <button id="elook">Look up</button>
   </div>
   <div class="muted" id="elk" style="min-height:1.3em"></div>
@@ -167,10 +250,77 @@ const api = (url, body, method = "POST") =>
   fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
     .then(r => r.json());
 
-let view = { mode: "folder", id: null };
-let games = [], sides = [], players = [];
-let editId = null, editSource = null;
+// ---------- state ----------
+let view = { mode: "library" };
+let games, sides, players;                         // filled in when a page or dialog opens
+let editId, editSource;
+const undoStack = [];
 const PAGE_SIZE = 50;
+const selection = new Map();                       // ticked rows survive search/page changes: "game:12" -> { kind, id, game }
+const selKey = (kind, id) => kind + ":" + id;
+let renderSeq = 0;
+
+// ---------- top navigation ----------
+const NAV = { home: "My Hub", all: "All games", sql: "SQL explorer", shares: "Shared links" };
+const TAB_OF = { library: "home", search: "all", sql: "sql", shares: "shares" };
+function renderNav() {
+  const on = TAB_OF[view.mode];
+  $("topnav").innerHTML = Object.entries(NAV).map(([k, label]) =>
+    `<a class="link${k === on ? " active" : ""}" data-nav="${k}">${label}</a>`).join("");
+}
+
+const undoLink = () => undoStack.length
+  ? `<a class="link" data-undo>Undo last change (${undoStack.length})</a>` : "";
+
+// ---------- character pickers ----------
+function renderPickerSummary(summary, picker, emptyText) {
+  const chosen = [...picker.querySelectorAll("input:checked")];
+  summary.innerHTML = "";
+  summary.removeAttribute("title");
+  if (!chosen.length) { summary.textContent = emptyText; return; }
+  const icons = document.createElement("span");
+  icons.className = "selected-character-icons";
+  chosen.forEach(input => {
+    const original = input.parentElement.querySelector("img");
+    if (!original) return;
+    const img = document.createElement("img");
+    img.src = original.src;
+    img.alt = original.alt;
+    img.className = "selected-character-icon" + (original.classList.contains("character-gnw") ? " character-gnw" : "");
+    icons.appendChild(img);
+  });
+  summary.appendChild(icons);
+  summary.title = chosen.map(i => i.value).join(", ");
+}
+const updateCharacterSummary = () => renderPickerSummary($("charSummary"), $("zchars"), "Select your character(s)");
+const updateSearchSummary = () => renderPickerSummary($("sCharSummary"), $("schars"), "Any character");
+
+$("zchars").addEventListener("change", updateCharacterSummary);
+updateCharacterSummary();
+
+// ---------- rendering helpers ----------
+const eventLink = (name, url) => {
+  if (!name) return "";
+  if (url && /^https?:/.test(url))
+    return `<a class="link" href="${esc(url)}" target="_blank" rel="noopener" title="Open event page">${esc(name)}</a>`;
+  return esc(name);
+};
+
+const formatGame = g => g.players.map(p => {
+  const name = p.player_name
+    ? esc(p.player_name)
+    : `<span class="muted">${esc(p.tag || p.code || "Port " + p.port)}</span>`;
+  return `<span class="${p.won ? "win" : ""}">${name} (${esc(p.character)})</span>`;
+}).join(" vs ");
+
+const checkbox = (kind, id) =>
+  `<input type="checkbox" class="pick" data-k="${kind}" data-id="${id}" ${selection.has(selKey(kind, id)) ? "checked" : ""}>`;
+const row = (pick, name, details, date, actions) =>
+  `<tr><td class="pick">${pick || ""}<td>${name}<td class="muted">${details || ""}<td class="muted">${date || ""}<td class="actions">${actions || ""}</tr>`;
+const picked = () => view.mode === "review"
+  ? [...document.querySelectorAll(".pick:checked")].map(c => ({ kind: c.dataset.k, id: +c.dataset.id }))
+  : [...selection.values()].map(({ kind, id }) => ({ kind, id }));
+const selectedGames = () => [...selection.values()].filter(s => s.kind === "game").map(s => s.game);
 
 // Fetches one page of games and the total match count (from the X-Total-Count header).
 async function getGamesPage(params, page) {
@@ -200,54 +350,63 @@ async function resolveEvent(eventText, linkText, dateText) {
   return out;
 }
 
-// ---------- rendering helpers ----------
-const eventLink = (name, url) => {
-  if (!name) return "";
-  if (url && /^https?:/.test(url))
-    return `<a class="link" href="${esc(url)}" target="_blank" rel="noopener" title="Open event page">${esc(name)}</a>`;
-  return esc(name);
-};
-
-const formatGame = g => g.players.map(p => {
-  const name = p.player_name
-    ? esc(p.player_name)
-    : `<span class="muted">${esc(p.tag || p.code || "Port " + p.port)}</span>`;
-  return `<span class="${p.won ? "win" : ""}">${name} (${esc(p.character)})</span>`;
-}).join(" vs ");
-
-const checkbox = (kind, id) => `<input type="checkbox" class="pick" data-k="${kind}" data-id="${id}">`;
-const row = (pick, name, details, date, actions) =>
-  `<tr><td class="pick">${pick || ""}<td>${name}<td class="muted">${details || ""}<td class="muted">${date || ""}<td class="actions">${actions || ""}</tr>`;
-const picked = () => [...document.querySelectorAll(".pick:checked")]
-  .map(c => ({ kind: c.dataset.k, id: +c.dataset.id }));
-
+// ---------- main render ----------
 async function render() {
-  let crumbs = `<a class="link" data-home>My Hub</a>`;
-  let tools = "", html = "", pagerHtml = "", folders = [], sets = [], list = [], smart = false;
+  renderNav();
+  if (view.mode === "review") return renderReview();
+  const seq = ++renderSeq;
+  let crumbs = "", tools = "", html = "", pagerHtml = "", list = [];
 
-  if (view.mode === "folder") {
-    const d = await get("/api/browse" + (view.id ? "?folder_id=" + view.id : ""));
-    crumbs += d.breadcrumb.map(c => ` / <a class="link" data-f="${c.id}">${esc(c.name)}</a>`).join("");
-    folders = d.folders; sets = d.sets; list = d.games; smart = !!d.query;
-    if (d.query) {
-      const extra = await get("/api/games?" + d.query);
-      const have = new Set(list.map(g => g.id));
-      list = list.concat(extra.filter(g => !have.has(g.id)));
-      crumbs += ` <span class="badge">smart</span>`;
-    }
-    tools = `<button data-newf>New folder</button> <a class="link" data-all>All games</a>`;
-
-  } else if (view.mode === "set") {
+  if (view.mode === "set") {
     const info = (await get("/api/sets")).find(s => s.id === view.id) || {};
-    crumbs += ` / ${esc(info.label || view.label)}`;
+    crumbs = esc(info.label || view.label);
     if (info.event) crumbs += ` <span class="muted">&middot; ${eventLink(info.event, info.event_url)}</span>`;
     list = await get("/api/games?set_id=" + view.id);
     tools = `<a class="link" data-back>Back</a>
              <button data-eset="${esc(JSON.stringify(info))}">Edit set</button>
-             <button data-addset="${view.id}">Add set to folder</button>`;
+             <a class="link" href="/api/sets/${view.id}/download">Download set</a>`;
 
-  } else {
-    crumbs += " / " + (view.title || "Search results");
+  } else if (view.mode === "library") {
+    const q = new URLSearchParams();
+    for (const k of ["char", "opp", "event"]) if (view[k]) q.set(k, view[k]);
+    const d = await get("/api/library?" + q);
+
+    const parts = [view.char && "vs " + view.char, view.opp && "vs " + view.opp, view.event].filter(Boolean);
+    crumbs = parts.map(esc).join(" / ");
+    if (parts.length) {
+      const up = view.event ? { char: view.char, opp: view.opp } : view.opp ? { char: view.char } : {};
+      tools = `<a class="link" data-lib="${esc(JSON.stringify(up))}">Back</a>`;
+    }
+    if (!d.has_me) {
+      const known = await get("/api/players");
+      tools += ` <span class="muted">Which player are you?</span>
+        <select id="meSel">${known.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join("")}</select>
+        <button data-setme>That's me</button>`;
+    } else if (!parts.length && !d.items.length && !d.games.length) {
+      tools += ` <span class="muted">No games found for you yet. When adding games to a set, type your player name for your side.</span>`;
+    }
+    html += d.items.map(i => {
+      const next = d.level === "chars" ? { char: i.name }
+        : d.level === "players" ? { char: view.char, opp: i.name }
+        : { char: view.char, opp: view.opp, event: i.name };
+      const label = d.level === "events" ? esc(i.name) : "vs " + esc(i.name);
+      return row("", `<a class="link" data-lib="${esc(JSON.stringify(next))}">${label}</a>`,
+        `${i.count} game${i.count === 1 ? "" : "s"}`, (i.last || "").slice(0, 10),
+        d.level === "events" && i.url && /^https?:/.test(i.url)
+          ? `<a class="link" href="${esc(i.url)}" target="_blank" rel="noopener">Event page</a>` : "");
+    }).join("");
+    list = d.games;
+
+  } else if (view.mode === "sql") {
+    list = view.result ? view.result.games : [];
+
+  } else if (view.mode === "shares") {
+    html += (await get("/api/shares")).map(s => row("", esc(s.title),
+      `<a class="link" href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.url)}</a>`,
+      (s.created_at || "").slice(0, 10),
+      `<a class="link" data-copy="${esc(s.url)}">Copy</a><a class="link" data-revoke="${s.id}">Revoke</a>`)).join("");
+
+  } else {                                          // search
     const page = view.page || 1;
     const res = await getGamesPage(view.params, page);
     const pages = Math.max(1, Math.ceil(res.total / PAGE_SIZE));
@@ -261,39 +420,29 @@ async function render() {
         <span>Page ${page} of ${pages}</span>
         <button data-page="${page + 1}" ${page >= pages ? "disabled" : ""}>Next</button>
       </span>`;
-    tools = `<a class="link" data-back>Back</a>` +
-            (view.params ? ` <button data-savesearch>Save as smart folder</button>` : "");
   }
 
-  html += folders.map(f => row("",
-    `<a class="link" data-f="${f.id}">${esc(f.name)}</a>${f.smart ? `<span class="badge">smart</span>` : ""}`,
-    esc(f.filter_qs || "Folder"), "",
-    `<a class="link" data-ren="${f.id}">Rename</a>` +
-    (f.smart ? `<a class="link" data-filt="${f.id}" data-q="${esc(f.filter_qs)}" data-name="${esc(f.name)}">Filter</a>` : "") +
-    `<a class="link" data-del="${f.id}">Delete</a>`)).join("");
-
-  html += sets.map(s => row(checkbox("set", s.id),
-    `<a class="link" data-s="${s.id}" data-label="${esc(s.label)}">${esc(s.label)}</a>`,
-    `${s.games} game${s.games === 1 ? "" : "s"}${s.event ? " &middot; " + eventLink(s.event, s.event_url) : ""}`,
-    (s.played_on || "").slice(0, 10),
-    `<a class="link" data-eset="${esc(JSON.stringify(s))}">Edit</a>`)).join("");
-
-  games = list;
   html += list.map(g => row(checkbox("game", g.id), formatGame(g),
-    esc(g.stage) + (g.set_label ? " &middot; " + esc(g.set_label) : ""),
-    (g.played_at || "").slice(0, 10))).join("");
+    esc(g.stage) + (g.set_label ? " &middot; " + (g.set_id ? `<a class="link" data-s="${g.set_id}" data-label="${esc(g.set_label)}">${esc(g.set_label)}</a>` : esc(g.set_label)) : ""),
+    (g.played_at || "").slice(0, 10),
+    `<a class="link" href="/api/games/${g.id}/download" title="Download the .slp file">Download</a>`)).join("");
 
+  if (seq !== renderSeq) return;                    // a newer render already replaced this one
+  games = list;
   $("crumbs").innerHTML = crumbs;
-  $("tools").innerHTML = tools;
+  $("tools").innerHTML = tools + " " + undoLink();
   $("pager").innerHTML = pagerHtml;
+
   const searching = view.mode === "search";
   $("searchPanel").style.display = searching ? "" : "none";
-  if (!searching) {
-    ["player", "char", "stage", "evt"].forEach(id => $(id).value = "");
-    $("unsorted").checked = false;
-  }
+  if (!searching) resetSearchPanel();
+
+  const sqlMode = view.mode === "sql";
+  $("sqlPanel").style.display = sqlMode ? "" : "none";
+  $("sqlOut").innerHTML = sqlMode && view.result ? sqlTable(view.result) : "";
+  if (!sqlMode) $("sqlq").value = "";
+
   $("list").innerHTML = html || `<tr><td colspan="5" class="muted">Nothing here yet.</tr>`;
-  $("bRemove").style.display = (view.mode === "folder" && view.id && !smart) ? "" : "none";
   updateBar();
 }
 
@@ -307,47 +456,86 @@ function updateBar() {
 // ---------- navigation and row actions ----------
 document.body.addEventListener("click", async e => {
   const d = e.target.dataset;
-  if (e.target.classList.contains("pick")) return updateBar();
 
-  if ("home" in d) { view = { mode: "folder", id: null }; render(); }
-  else if (d.f) { view = { mode: "folder", id: +d.f }; render(); }
-  else if (d.s) { view = { mode: "set", id: +d.s, label: d.label, back: view }; render(); }
-  else if ("all" in d) { view = { mode: "search", params: "", title: "All games", back: view }; render(); }
-  else if ("back" in d) { view = view.back || { mode: "folder", id: null }; render(); }
-  else if ("newf" in d) {
-    const name = prompt("Folder name");
-    if (name) { await api("/api/folders", { name, parent_id: view.id }); render(); }
-  }
-  else if (d.ren) {
-    const name = prompt("New name");
-    if (name) { await api("/api/folders/" + d.ren, { name }, "PATCH"); render(); }
-  }
-  else if (d.del) {
-    if (confirm("Delete this folder and its subfolders? Sets and games are kept.")) {
-      await fetch("/api/folders/" + d.del, { method: "DELETE" }); render();
+  if (e.target.classList.contains("pick")) {
+    if (view.mode !== "review") {
+      const id = +d.id, key = selKey(d.k, id);
+      if (e.target.checked) selection.set(key, { kind: d.k, id, game: d.k === "game" ? games.find(g => g.id === id) : null });
+      else selection.delete(key);
     }
+    return updateBar();
   }
-  else if ("savesearch" in d) {
-    const name = prompt("Smart folder name");
-    if (name) { await api("/api/folders", { name, filter_qs: view.params }); view = { mode: "folder", id: null }; render(); }
+
+  if (d.nav) {
+    view = d.nav === "all" ? { mode: "search", params: "" }
+      : d.nav === "sql" ? { mode: "sql" }
+      : d.nav === "shares" ? { mode: "shares" }
+      : { mode: "library" };
+    if (d.nav === "all") loadFilterOptions();
+    render();
   }
-  else if (d.filt) {
-    const q = prompt("Smart folder filter (for example: char=falco&vs_char=sheik)", d.q);
-    if (q !== null) { await api("/api/folders/" + d.filt, { name: d.name, filter_qs: q }, "PATCH"); render(); }
-  }
+  else if (d.s) { view = { mode: "set", id: +d.s, label: d.label, back: view }; render(); }
+  else if ("back" in d) { view = view.back || { mode: "library" }; render(); }
+  else if (d.lib) { view = { mode: "library", ...JSON.parse(d.lib) }; render(); }
   else if (d.page) { view.page = +d.page; render(); }
   else if (d.eset) openEdit(JSON.parse(d.eset));
-  else if (d.addset) openFolderPicker([{ kind: "set", id: +d.addset }]);
+  else if ("setme" in d) { await api("/api/players/" + $("meSel").value + "/me", {}); render(); }
+  else if (d.copy) { await navigator.clipboard.writeText(d.copy).catch(() => prompt("Copy this link:", d.copy)); }
+  else if (d.revoke) {
+    if (confirm("Revoke this link? Anyone using it will lose access.")) {
+      await fetch("/api/shares/" + d.revoke, { method: "DELETE" });
+      render();
+    }
+  }
+  else if ("undo" in d) {
+    const u = undoStack.pop();
+    if (u) await api("/api/restore", u);
+    render();
+  }
+  // review screen
+  else if (d.rgrp !== undefined) {
+    document.querySelectorAll(`.pick[data-grp="${d.rgrp}"]`).forEach(c => c.checked = true);
+    updateBar();
+  }
+  else if (d.rsel) {
+    document.querySelectorAll(".pick").forEach(c => c.checked = c.dataset.sorted !== "1");
+    updateBar();
+  }
+  else if ("rhide" in d) { view.hideSorted = !view.hideSorted; render(); }
+  else if (d.rv === "done") { view = { mode: "library" }; render(); }
 });
 
 $("bClear").onclick = () => {
+  selection.clear();
   document.querySelectorAll(".pick").forEach(c => c.checked = false);
   updateBar();
 };
 
-$("bRemove").onclick = async () => {
-  await api(`/api/folders/${view.id}/items/remove`, { items: picked() });
-  render();
+$("bDownload").onclick = async () => {
+  const button = $("bDownload");
+  button.disabled = true;
+  button.textContent = "Preparing...";
+  try {
+    const body = new FormData();
+    body.append("items", JSON.stringify(picked()));
+    const r = await fetch("/api/download", { method: "POST", body });
+    if (!r.ok) {
+      const d = await r.json().catch(() => ({}));
+      return alert("Download failed: " + (d.detail || r.status));
+    }
+    const blob = await r.blob();
+    const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(r.headers.get("Content-Disposition") || "");
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = match ? decodeURIComponent(match[1]) : "replays.zip";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+  } catch (err) {
+    alert("Download failed: " + err.message);
+  } finally {
+    button.disabled = false;
+    button.textContent = "Download";
+  }
 };
 
 $("bDelete").onclick = async () => {
@@ -360,56 +548,75 @@ $("bDelete").onclick = async () => {
   if (!confirm("This will " + parts.join(" and ") + ". Continue?")) return;
   if (gameIds.length) await api("/api/games/delete", { ids: gameIds });
   for (const id of setIds) await fetch("/api/sets/" + id, { method: "DELETE" });
+  gameIds.forEach(id => selection.delete(selKey("game", id)));
+  setIds.forEach(id => selection.delete(selKey("set", id)));
   render();
 };
 
 // ---------- search and upload ----------
-$("go").onclick = () => {
-  const params = new URLSearchParams();
-  const fields = { player: "player", char: "char", stage: "stage", event: "evt" };
-  for (const [param, id] of Object.entries(fields)) if ($(id).value) params.set(param, $(id).value);
-  if ($("unsorted").checked) params.set("unsorted", "true");
-  view = {
-    mode: "search", params: params.toString(),
-    title: params.toString() ? "Search results" : "All games",
-    back: view.mode === "search" ? view.back : view,
-  };
-  render();
-};
+// The picker uses display names; the database stores a few of them differently.
+const DB_NAMES = { "Mr. Game & Watch": "Game And Watch", "Dr. Mario": "Dr Mario", "Ice Climbers": "Popo,Nana" };
 
-$("up").onclick = async () => {
-  const files = [...$("files").files];
-  let ok = 0, dup = 0, bad = 0;
-  for (const [i, f] of files.entries()) {
-    $("st").textContent = ` Uploading ${i + 1} of ${files.length}`;
-    const body = new FormData();
-    body.append("file", f);
-    try {
-      const r = await (await fetch("/api/upload", { method: "POST", body })).json();
-      if (r.status === "ok") ok++; else if (r.status === "duplicate") dup++; else bad++;
-    } catch { bad++; }
-  }
-  $("st").textContent = ` ${ok} added, ${dup} duplicate, ${bad} failed`;
-  render();
-};
-
-// ---------- add to folder ----------
-async function openFolderPicker(items) {
-  const folders = await get("/api/folders");
-  if (!folders.length) return alert("Create a folder first (New folder on the home screen).");
-  const byId = Object.fromEntries(folders.map(f => [f.id, f]));
-  const path = f => f.parent_id && byId[f.parent_id] ? path(byId[f.parent_id]) + " / " + f.name : f.name;
-  $("fsel").innerHTML = folders.map(f => `<option value="${f.id}">${esc(path(f))}</option>`).join("");
-  $("fd").dataset.items = JSON.stringify(items);
-  $("fd").showModal();
+function searchParams() {
+  const p = new URLSearchParams();
+  const chars = [...$("schars").querySelectorAll("input:checked")].map(i => DB_NAMES[i.value] || i.value);
+  if (chars.length) p.set("char", chars.join(","));
+  const text = $("player").value.trim();
+  if (text) p.set($("sidmode").value, text);       // "tag" or "code"
+  if ($("stage").value) p.set("stage", $("stage").value);
+  if ($("evt").value) p.set("event", $("evt").value);
+  if ($("unsorted").checked) p.set("unsorted", "true");
+  return p.toString();
 }
-$("bFolder").onclick = () => openFolderPicker(picked());
-$("fcancel").onclick = () => $("fd").close();
-$("fsave").onclick = async () => {
-  await api(`/api/folders/${$("fsel").value}/items`, { items: JSON.parse($("fd").dataset.items) });
-  $("fd").close();
+
+function applySearch() {
+  if (view.mode !== "search") return;
+  view.params = searchParams();
+  view.page = 1;
   render();
-};
+}
+
+function resetSearchPanel() {
+  $("player").value = "";
+  $("sidmode").value = "tag";
+  $("player").placeholder = "Tag";
+  $("stage").value = "";
+  $("evt").value = "";
+  $("unsorted").checked = false;
+  $("schars").querySelectorAll("input:checked").forEach(i => i.checked = false);
+  updateSearchSummary();
+  $("sCharDropdown").open = false;
+}
+
+async function loadFilterOptions() {
+  const o = await get("/api/filter-options");
+  const fill = (id, items, any) => {
+    const keep = $(id).value;
+    $(id).innerHTML = `<option value="">${any}</option>` +
+      items.map(v => `<option value="${esc(v)}">${esc(v)}</option>`).join("");
+    $(id).value = keep;
+  };
+  fill("stage", o.stages, "Any stage");
+  fill("evt", o.events, "Any event");
+}
+
+$("schars").innerHTML = $("zchars").innerHTML;     // same character icons as the zip import
+
+let searchTimer;
+$("searchPanel").addEventListener("input", e => {
+  if (e.target.id !== "player") return;            // typing: wait a moment, then filter
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(applySearch, 250);
+});
+$("searchPanel").addEventListener("change", e => {
+  if (e.target.id === "player") return;
+  if (e.target.id === "sidmode") $("player").placeholder = e.target.value === "code" ? "Code (for example KBK#123)" : "Tag";
+  if (e.target.closest("#schars")) updateSearchSummary();
+  applySearch();                                   // any dropdown or checkbox: filter right away
+});
+document.addEventListener("click", e => {          // close the character dropdowns when clicking elsewhere
+  document.querySelectorAll("details.character-dropdown[open]").forEach(d => { if (!d.contains(e.target)) d.open = false; });
+});
 
 // ---------- add games to a set (with player assignment) ----------
 document.querySelectorAll("input[name=mode]").forEach(r => r.onchange = () => {
@@ -420,8 +627,10 @@ document.querySelectorAll("input[name=mode]").forEach(r => r.onchange = () => {
 
 $("bSet").onclick = async () => {
   try {
-    const ids = picked().filter(i => i.kind === "game").map(i => i.id);
-    const chosen = games.filter(g => ids.includes(g.id));
+    const chosen = view.mode === "review"
+      ? games.filter(g => picked().some(i => i.kind === "game" && i.id === g.id))
+      : selectedGames();
+    const ids = chosen.map(g => g.id);
     if (!chosen.length) return;
 
     $("sn").textContent = ids.length + " game" + (ids.length > 1 ? "s" : "");
@@ -439,7 +648,11 @@ $("bSet").onclick = async () => {
       label: `${p.tag || "Port " + p.port} (${p.character})`,
       current: p.player_name || "",
     }));
-    if (byTag) {
+    if (view.mode === "review" && view.name) {       // prefill your own side with your player name
+      const mine = view.mine[chosen[0].id];
+      slots.forEach((p, i) => { if (p.port === mine && !sides[i].current) sides[i].current = view.name; });
+    }
+    if (byTag) {                                     // hint: who this tag was assigned to before
       await Promise.all(sides.map(async s => {
         if (s.current) return;
         const hints = await get("/api/tag-suggestions?tag=" + encodeURIComponent(s.key.tag));
@@ -472,6 +685,7 @@ $("ssave").onclick = async () => {
     const mode = document.querySelector("input[name=mode]:checked").value;
     if (mode === "new" && !$("label").value.trim()) return alert("Give the set a label.");
 
+    const snapshot = await get("/api/snapshot?ids=" + ids.join(","));   // so the change can be undone
     const assignments = [];
     for (const input of document.querySelectorAll("#sides input[data-i]")) {
       const name = input.value.trim();
@@ -481,16 +695,21 @@ $("ssave").onclick = async () => {
       assignments.push({ player_id: player.id, ...sides[+input.dataset.i].key });
     }
 
+    let createdSets = [];
     if (mode === "new") {
       const ev = await resolveEvent($("event").value, $("nu").value, $("date").value);
       const made = await api("/api/sets", {
         label: $("label").value.trim(), event: ev.event,
         played_on: ev.date, game_ids: ids, assignments,
       });
+      createdSets = [made.id];
       if (ev.url) await api("/api/sets/" + made.id, { event_url: ev.url, source: ev.source }, "PATCH");
     } else {
       await api(`/api/sets/${$("oset").value}/games`, { game_ids: ids, assignments });
     }
+
+    undoStack.push({ games: snapshot, delete_sets: createdSets });
+    ids.forEach(id => selection.delete(selKey("game", id)));
     $("sd").close();
     render();
   } catch (err) {
@@ -501,7 +720,7 @@ $("ssave").onclick = async () => {
 // ---------- edit set ----------
 function openEdit(s) {
   editId = s.id;
-  editSource = s.source || null;
+  editSource = s.source;
   $("el").value = s.label || "";
   $("ee").value = s.event || "";
   $("edt").value = (s.played_on || "").slice(0, 10);
@@ -550,7 +769,115 @@ $("esave").onclick = async () => {
   render();
 };
 
-$("searchPanel").addEventListener("keydown", e => { if (e.key === "Enter") $("go").click(); });
+// ---------- SQL explorer ----------
+function sqlTable(r) {
+  if (!r.columns.length) return "";
+  const head = r.columns.map(c => `<th>${esc(c)}`).join("");
+  const body = r.rows.map(row => `<tr>${row.map(v => `<td>${esc(v)}`).join("")}</tr>`).join("");
+  return `<div style="overflow-x:auto;margin:.8rem 0"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>
+    <div class="muted">${r.rows.length} row(s)${r.truncated ? " (first 500 shown)" : ""}${r.games.length ? "; related games listed below" : ""}</div>`;
+}
+
+$("sqlrun").onclick = async () => {
+  $("sqlrun").disabled = true;
+  try {
+    const r = await fetch("/api/sql", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query: $("sqlq").value }),
+    });
+    const d = await r.json();
+    if (!r.ok) {
+      view.result = null;
+      await render();
+      $("sqlOut").innerHTML = `<div class="muted" style="margin:.8rem 0">Error: ${esc(d.detail)}</div>`;
+      return;
+    }
+    view.result = d;
+    render();
+  } finally { $("sqlrun").disabled = false; }
+};
+
+// ---------- share links ----------
+$("bShare").onclick = async () => {
+  const title = prompt("Name for this shared link", "Shared replays");
+  if (title === null) return;
+  const d = await api("/api/shares", { title, items: picked(), days: 30 });
+  if (!d.url) return alert("Could not create the link");
+  await navigator.clipboard.writeText(d.url).catch(() => {});
+  prompt("Link created and copied (valid for 30 days):", d.url);
+};
+
+// ---------- tournament zip import and review ----------
+$("zgo").onclick = async () => {
+  const file = $("zfile").files[0];
+  if (!file) return alert("Choose a .zip file first.");
+  $("zgo").disabled = true;
+  $("zst").textContent = " Importing, this can take a while";
+  try {
+    const body = new FormData();
+    body.append("file", file);
+    body.append("tags", $("ztags").value);
+    body.append("characters",
+      [...$("zchars").querySelectorAll("input:checked")].map(i => DB_NAMES[i.value] || i.value).join(","));
+    const r = await fetch("/api/import-zip", { method: "POST", body });
+    const text = await r.text();
+    let d = null;
+    try { d = JSON.parse(text); } catch {}
+    if (!r.ok || !d) {
+      $("zst").textContent = " Error: " + ((d && d.detail) || text.slice(0, 200) || r.status);
+      return;
+    }
+    $("zst").textContent = ` Scanned ${d.scanned}: ${d.added} added, ${d.duplicates} already here, ${d.failed} failed, ${d.games.length} game(s) to review`;
+    if (d.games.length) view = {
+      mode: "review", items: d.games, groups: d.groups,
+      mine: Object.fromEntries(d.games.map(x => [x.id, x.mine_port])),
+      name: $("zname").value.trim() || "Me", hideSorted: false,
+    };
+    render();
+  } catch (err) {
+    $("zst").textContent = " Error: " + err.message;
+  } finally { $("zgo").disabled = false; }
+};
+
+async function renderReview() {
+  ["searchPanel", "sqlPanel"].forEach(id => $(id).style.display = "none");
+  $("sqlOut").innerHTML = "";
+  $("pager").innerHTML = "";
+
+  const ids = view.items.map(i => i.id);
+  const list = ids.length ? await get("/api/games/by-ids?ids=" + ids.join(",")) : [];
+  const byId = Object.fromEntries(list.map(g => [g.id, g]));
+  const shown = view.items.filter(i => byId[i.id]);        // deleted games drop out
+  games = shown.map(i => byId[i.id]);
+  const todo = games.filter(g => !g.set_id).length;
+
+  $("crumbs").innerHTML = `Review imported games <span class="badge">${todo} of ${games.length} not in a set</span>`;
+  $("tools").innerHTML =
+    `<a class="link" data-rsel="1">Select all not in a set</a>
+     <a class="link" data-rhide>${view.hideSorted ? "Show" : "Hide"} games already in a set</a>
+     ${undoLink()} <a class="link" data-rv="done">Done</a>`;
+
+  let html = "", lastGroup = null;
+  for (const i of shown) {
+    const g = byId[i.id];
+    if (view.hideSorted && g.set_id) continue;
+    if (i.group !== lastGroup) {
+      lastGroup = i.group;
+      const grp = view.groups[i.group] || {};
+      html += `<tr><td colspan="5"><b>${esc(grp.label || "Games")}</b>
+        <span class="muted">${grp.count || ""} game(s) ${esc(grp.date || "")}</span>
+        <a class="link" data-rgrp="${i.group}" style="margin-left:.6rem">select group</a></td></tr>`;
+    }
+    const pick = `<input type="checkbox" class="pick" data-k="game" data-id="${g.id}" data-grp="${i.group}" data-sorted="${g.set_id ? 1 : 0}">`;
+    const name = g.set_id ? `<span style="opacity:.55">${formatGame(g)}</span>` : formatGame(g);
+    html += row(pick, name,
+      esc(g.stage) + (g.set_label ? " &middot; in set: " + esc(g.set_label) : ""),
+      (g.played_at || "").slice(0, 10),
+      `<a class="link" href="/api/games/${g.id}/download">Download</a>`);
+  }
+  $("list").innerHTML = html || `<tr><td colspan="5" class="muted">Nothing to show.</tr>`;
+  updateBar();
+}
 
 render();
 </script>

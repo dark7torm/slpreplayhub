@@ -14,6 +14,7 @@ services:
     build: ./backend
     environment:
       DATABASE_URL: postgresql+psycopg://slp:slp@db:5432/slp
+      READONLY_DATABASE_URL: postgresql+psycopg://slp_ro:pick-a-password@db:5432/slp
       STARTGG_TOKEN: ${STARTGG_TOKEN:-}
     ports:
       - "8000:8000"

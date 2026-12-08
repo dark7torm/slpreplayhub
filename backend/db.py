@@ -1,5 +1,5 @@
 import os
-from datetime import datetime
+from datetime import datetime, timezone
 from sqlalchemy import create_engine, ForeignKey, String, Integer, Boolean, DateTime
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
 
@@ -81,5 +81,22 @@ class FolderItem(Base):
     __tablename__ = "folder_items"
 
     folder_id: Mapped[int] = mapped_column(ForeignKey("folders.id"), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(10), primary_key=True)   # "set" or "game"
+    item_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+
+class Share(Base):
+    __tablename__ = "shares"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    token: Mapped[str] = mapped_column(String(40), unique=True)
+    title: Mapped[str] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ShareItem(Base):
+    __tablename__ = "share_items"
+
+    share_id: Mapped[int] = mapped_column(ForeignKey("shares.id"), primary_key=True)
     kind: Mapped[str] = mapped_column(String(10), primary_key=True)   # "set" or "game"
     item_id: Mapped[int] = mapped_column(Integer, primary_key=True)

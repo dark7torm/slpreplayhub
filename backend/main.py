@@ -1,15 +1,18 @@
-import hashlib
-from datetime import datetime, timezone
+import hashlib, json, os, re, secrets, shutil, tempfile, zipfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-import os, re
+from urllib.parse import parse_qsl
 import httpx
-from fastapi import FastAPI, UploadFile, File, Depends, HTTPException, Response
+from fastapi import FastAPI, UploadFile, File, Depends, HTTPException, Response, Form, Request
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from sqlalchemy import select, func, delete, create_engine, text
 from sqlalchemy.orm import aliased, selectinload
-from sqlalchemy import select, func, delete
-from db import Session, Game, GamePlayer, GameSet, Player, Folder, FolderItem
+from starlette.background import BackgroundTask
+from db import Session, Game, GamePlayer, GameSet, Player, Folder, FolderItem, Share, ShareItem
 from parse import parse_slp
+
 
 # Locally this resolves to <project>/data/slp; in Docker (/app/main.py) it's /data/slp
 UPLOAD_DIR = Path(__file__).resolve().parent.parent / "data" / "slp"
@@ -48,41 +51,58 @@ def game_out(g: Game):
     }
 
 
-# ---------------------------------------------------------------- upload
-
-@app.post("/api/upload")
-def upload(file: UploadFile = File(...), db=Depends(get_db)):
-    data = file.file.read()
-    file_hash = hashlib.sha256(data).hexdigest()
-
-    if db.scalar(select(Game).where(Game.file_hash == file_hash)):
-        return {"filename": file.filename, "status": "duplicate"}
-
-    dest = UPLOAD_DIR / f"{file_hash}.slp"
-    dest.write_bytes(data)
-    try:
-        info = parse_slp(str(dest))
-    except Exception as e:
-        dest.unlink()
-        return {"filename": file.filename, "status": "failed", "error": repr(e)}
-
-    game = Game(
-        filename=file.filename,
-        file_path=str(dest),
-        file_hash=file_hash,
-        stage=info["stage"],
-        played_at=info["played_at"],
-        duration_frames=info["duration_frames"],
-        end_method=info["end_method"],
-        players=[GamePlayer(**p) for p in info["players"]],
-    )
-    db.add(game)
-    db.commit()
-    return {"filename": file.filename, "status": "ok", "id": game.id}
-
-
 # ---------------------------------------------------------------- search
 
+def game_filter_query(player=None, event=None, char=None, vs_char=None, player_id=None,
+                      opponent_id=None, stage=None, set_id=None, unsorted=False,
+                      needs_players=False, tag=None, code=None):
+    """Builds the filtered select(Game) used by both search and zip downloads.
+
+    `tag` matches the in-game tag OR the player name you assigned when adding games to a set.
+    """
+    q = select(Game)
+    me, opp = aliased(GamePlayer), aliased(GamePlayer)
+    me_player = aliased(Player)                       # the assigned player behind slot `me`
+    chars = [c.strip().lower() for c in (char or "").split(",") if c.strip()]
+    my_side = player or tag or code or chars or player_id
+
+    if my_side:
+        q = q.join(me, me.game_id == Game.id)
+        if player or tag:                             # join once; outer so unassigned slots still match by tag
+            q = q.outerjoin(me_player, me_player.id == me.player_id)
+        if player:
+            like = f"%{player}%"
+            q = q.where(me.tag.ilike(like) | me.connect_code.ilike(like) | me_player.name.ilike(like))
+        if tag:
+            like = f"%{tag}%"
+            q = q.where(me.tag.ilike(like) | me_player.name.ilike(like))
+        if code:
+            q = q.where(me.connect_code.ilike(f"%{code}%"))
+        if chars:
+            q = q.where(func.lower(me.character).in_(chars))
+        if player_id:
+            q = q.where(me.player_id == player_id)
+
+    if vs_char or opponent_id:
+        if not my_side:
+            q = q.join(me, me.game_id == Game.id)
+        q = q.join(opp, (opp.game_id == Game.id) & (opp.id != me.id))
+        if vs_char:
+            q = q.where(opp.character.ilike(vs_char))
+        if opponent_id:
+            q = q.where(opp.player_id == opponent_id)
+
+    if stage:
+        q = q.where(Game.stage.ilike(f"%{stage}%"))
+    if event:
+        q = q.where(Game.set.has(GameSet.event == event))
+    if set_id:
+        q = q.where(Game.set_id == set_id)
+    if unsorted:
+        q = q.where(Game.set_id.is_(None))
+    if needs_players:
+        q = q.where(Game.players.any(GamePlayer.player_id.is_(None)))
+    return q
 @app.get("/api/games")
 def search_games(
     response: Response,
@@ -98,45 +118,17 @@ def search_games(
     needs_players: bool = False,
     page: int = 1,
     per_page: int = 200,
+    tag: str | None = None,
+    code: str | None = None,
     db=Depends(get_db),
 ):
-    q = select(Game)
-    me, opp = aliased(GamePlayer), aliased(GamePlayer)
-
-    if player or char or player_id:
-        q = q.join(me, me.game_id == Game.id)
-        if player:
-            like = f"%{player}%"
-            q = q.where(me.tag.ilike(like) | me.connect_code.ilike(like))
-        if char:
-            q = q.where(me.character.ilike(char))
-        if player_id:
-            q = q.where(me.player_id == player_id)
-
-    if vs_char or opponent_id:
-        if not (player or char or player_id):
-            q = q.join(me, me.game_id == Game.id)
-        q = q.join(opp, (opp.game_id == Game.id) & (opp.id != me.id))
-        if vs_char:
-            q = q.where(opp.character.ilike(vs_char))
-        if opponent_id:
-            q = q.where(opp.player_id == opponent_id)
-
-    if stage:
-        q = q.where(Game.stage.ilike(f"%{stage}%"))
-    if event:
-        q = q.where(Game.set.has(GameSet.event.ilike(f"%{event}%")))
-    if set_id:
-        q = q.where(Game.set_id == set_id)
-    if unsorted:
-        q = q.where(Game.set_id.is_(None))
-    if needs_players:
-        q = q.where(Game.players.any(GamePlayer.player_id.is_(None)))
-
+    q = game_filter_query(player=player, event=event, char=char, vs_char=vs_char,
+                          player_id=player_id, opponent_id=opponent_id, stage=stage,
+                          set_id=set_id, unsorted=unsorted, needs_players=needs_players,
+                          tag=tag, code=code)
     page = max(page, 1)
     per_page = min(max(per_page, 1), 200)
 
-    # count before adding loader options (they can't be used on a column-only query)
     total = db.scalar(
         select(func.count()).select_from(q.with_only_columns(Game.id).distinct().subquery())
     )
@@ -214,7 +206,7 @@ def list_sets(db=Depends(get_db)):
     )
     return [
         {"id": s.id, "label": s.label, "event": s.event,
-         "played_on": s.played_on, "games": len(s.games)}
+         "played_on": s.played_on, "games": len(s.games), "event_url": s.event_url, "source": s.source}
         for s in rows
     ]
 # ---------------------------------------------------------------- players
@@ -293,6 +285,11 @@ def tag_suggestions(tag: str, db=Depends(get_db)):
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 STATIC_DIR.mkdir(exist_ok=True)
+app.mount(
+    "/static",
+    StaticFiles(directory=STATIC_DIR),
+    name="static_assets"
+)
 class FolderIn(BaseModel):
     name: str
     parent_id: int | None = None
@@ -520,4 +517,504 @@ def lookup_link(body: LinkIn):
         out["date"] = iso_date(d["startAt"])
     out["looked_up"] = True
     return out
+# ---------------------------------------------------------------- downloads
+
+FILTER_KEYS = {"player", "event", "char", "vs_char", "stage"}
+
+
+def parse_filter(qs: str) -> dict:
+    """Turns a smart folder's saved filter text into arguments for game_filter_query."""
+    out = {}
+    for k, v in parse_qsl(qs or ""):
+        if k in FILTER_KEYS:
+            out[k] = v
+        elif k in {"player_id", "opponent_id", "set_id"} and v.isdigit():
+            out[k] = int(v)
+        elif k in {"unsorted", "needs_players"}:
+            out[k] = v.lower() == "true"
+    return out
+
+
+def safe(name: str) -> str:
+    cleaned = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", name or "").strip().strip(".")
+    return cleaned[:100] or "untitled"
+
+
+def game_file(g: Game):
+    p = Path(g.file_path).resolve()
+    return p if UPLOAD_DIR.resolve() in p.parents and p.is_file() else None
+
+
+def slp_name(g: Game) -> str:
+    return g.filename if g.filename.lower().endswith(".slp") else g.filename + ".slp"
+
+
+def add_game(zf, g, folder_path, used, stats):
+    path = game_file(g)
+    if not path:
+        stats["missing"].append(g.filename)
+        return
+    arc = folder_path + safe(slp_name(g))
+    if arc in used:                               # same filename twice: keep both
+        stem, ext = os.path.splitext(arc)
+        arc = f"{stem}-{g.id}{ext}"
+    used.add(arc)
+    zf.write(path, arc)
+    stats["count"] += 1
+
+
+def add_folder(db, zf, folder, prefix, used, stats, depth=0):
+    if depth > 20:
+        return
+    base = f"{prefix}{safe(folder.name)}/"
+    items = db.scalars(select(FolderItem).where(FolderItem.folder_id == folder.id)).all()
+    set_ids = [i.item_id for i in items if i.kind == "set"]
+    game_ids = [i.item_id for i in items if i.kind == "game"]
+
+    for gs in db.scalars(select(GameSet).options(selectinload(GameSet.games)).where(GameSet.id.in_(set_ids))):
+        for g in gs.games:
+            add_game(zf, g, f"{base}{safe(gs.label)}/", used, stats)
+
+    loose = list(db.scalars(select(Game).where(Game.id.in_(game_ids))))
+    if folder.filter_qs:                          # smart folder: also include every matching game
+        have = {g.id for g in loose}
+        q = game_filter_query(**parse_filter(folder.filter_qs))
+        loose += [g for g in db.scalars(q.distinct()) if g.id not in have]
+    for g in loose:
+        add_game(zf, g, base, used, stats)
+
+    for sub in db.scalars(select(Folder).where(Folder.parent_id == folder.id)):
+        add_folder(db, zf, sub, base, used, stats, depth + 1)
+
+
+def zip_response(name: str, build):
+    tmp = tempfile.NamedTemporaryFile(suffix=".zip", delete=False)
+    tmp.close()
+    stats = {"count": 0, "missing": []}
+    with zipfile.ZipFile(tmp.name, "w", zipfile.ZIP_DEFLATED) as zf:
+        build(zf, set(), stats)
+        if stats["missing"]:
+            zf.writestr("MISSING_FILES.txt", "These replay files could not be found on the server:\n"
+                        + "\n".join(stats["missing"]))
+    if stats["count"] == 0:
+        os.unlink(tmp.name)
+        raise HTTPException(404, "nothing to download")
+    return FileResponse(tmp.name, media_type="application/zip", filename=f"{safe(name)}.zip",
+                        background=BackgroundTask(os.unlink, tmp.name))
+
+
+@app.get("/api/games/{game_id}/download")
+def download_game(game_id: int, db=Depends(get_db)):
+    g = db.get(Game, game_id)
+    path = game_file(g) if g else None
+    if not path:
+        raise HTTPException(404, "file not found")
+    return FileResponse(path, media_type="application/octet-stream", filename=slp_name(g))
+
+
+@app.get("/api/sets/{set_id}/download")
+def download_set(set_id: int, db=Depends(get_db)):
+    gs = db.scalar(select(GameSet).options(selectinload(GameSet.games)).where(GameSet.id == set_id))
+    if not gs:
+        raise HTTPException(404, "no such set")
+
+    def build(zf, used, stats):
+        for g in gs.games:
+            add_game(zf, g, f"{safe(gs.label)}/", used, stats)
+    return zip_response(gs.label, build)
+
+
+@app.get("/api/folders/{fid}/download")
+def download_folder(fid: int, db=Depends(get_db)):
+    folder = db.get(Folder, fid)
+    if not folder:
+        raise HTTPException(404, "no such folder")
+    return zip_response(folder.name, lambda zf, used, stats: add_folder(db, zf, folder, "", used, stats))
+@app.post("/api/download")
+def download_selection(items: str = Form(...), db=Depends(get_db)):
+    """Download whatever is ticked: sets and games, as one zip (or a single .slp for one game)."""
+    try:
+        refs = json.loads(items)
+        game_ids = [int(i["id"]) for i in refs if i.get("kind") == "game"]
+        set_ids = [int(i["id"]) for i in refs if i.get("kind") == "set"]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise HTTPException(400, "bad selection")
+
+    games = list(db.scalars(select(Game).where(Game.id.in_(game_ids))))
+    sets = list(db.scalars(
+        select(GameSet).options(selectinload(GameSet.games)).where(GameSet.id.in_(set_ids))
+    ))
+
+    if len(games) == 1 and not sets:               # just one game: send the file itself
+        path = game_file(games[0])
+        if not path:
+            raise HTTPException(404, "file not found")
+        return FileResponse(path, media_type="application/octet-stream", filename=slp_name(games[0]))
+
+    in_sets = {g.id for gs in sets for g in gs.games}
+
+    def build(zf, used, stats):
+        for gs in sets:
+            for g in gs.games:
+                add_game(zf, g, f"{safe(gs.label)}/", used, stats)
+        for g in games:
+            if g.id not in in_sets:                # skip games already included through a set
+                add_game(zf, g, "", used, stats)
+
+    name = sets[0].label if len(sets) == 1 and not games else "Selected replays"
+    return zip_response(name, build)
+
+
+# ================================================================ SQL explorer
+# Uses a separate read-only database user, so a query can never change or leak anything else.
+
+READONLY_URL = os.environ.get("READONLY_DATABASE_URL")
+ro_engine = create_engine(READONLY_URL) if READONLY_URL else None
+
+
+class SqlIn(BaseModel):
+    query: str
+
+
+@app.post("/api/sql")
+def run_sql(body: SqlIn, db=Depends(get_db)):
+    if not ro_engine:
+        raise HTTPException(400, "READONLY_DATABASE_URL is not set (see the setup steps)")
+    q = body.query.strip().rstrip(";").strip()
+    if ";" in q:
+        raise HTTPException(400, "one statement only")
+    if not re.match(r"(?is)^(select|with)\b", q):
+        raise HTTPException(400, "only SELECT queries are allowed")
+    try:
+        with ro_engine.connect() as conn:
+            conn.exec_driver_sql("SET TRANSACTION READ ONLY")
+            conn.exec_driver_sql("SET LOCAL statement_timeout = '5s'")
+            res = conn.execute(text(q))
+            cols = list(res.keys())
+            rows = res.fetchmany(501)
+    except Exception as e:
+        raise HTTPException(400, str(getattr(e, "orig", e)))
+
+    truncated = len(rows) > 500
+    rows = rows[:500]
+    clean = [[v if isinstance(v, (int, float, str, bool, type(None))) else str(v) for v in r] for r in rows]
+
+    # which column holds game ids? "game_id", or "id" when the query reads from games
+    col = "game_id" if "game_id" in cols else ("id" if "id" in cols and re.search(r"(?i)\bfrom\s+games\b", q) else None)
+    ids = []
+    if col:
+        i = cols.index(col)
+        ids = list({r[i] for r in rows if isinstance(r[i], int)})[:200]
+    games = db.scalars(
+        select(Game).options(selectinload(Game.players).selectinload(GamePlayer.player), selectinload(Game.set))
+        .where(Game.id.in_(ids)).order_by(Game.played_at.desc().nullslast())
+    ).all() if ids else []
+    return {"columns": cols, "rows": clean, "truncated": truncated, "games": [game_out(g) for g in games]}
+
+
+# ================================================================ share links
+
+class ShareIn(BaseModel):
+    title: str = "Shared replays"
+    items: list[ItemRef]
+    days: int | None = 30
+
+
+@app.post("/api/shares")
+def create_share(body: ShareIn, request: Request, db=Depends(get_db)):
+    sh = Share(
+        token=secrets.token_urlsafe(16),
+        title=body.title.strip() or "Shared replays",
+        expires_at=datetime.now(timezone.utc) + timedelta(days=body.days) if body.days else None,
+    )
+    db.add(sh)
+    db.flush()
+    for kind, item_id in {(i.kind, i.id) for i in body.items if i.kind in ("game", "set")}:
+        db.add(ShareItem(share_id=sh.id, kind=kind, item_id=item_id))
+    db.commit()
+    return {"id": sh.id, "url": f"{request.base_url}s/{sh.token}"}
+
+
+@app.get("/api/shares")
+def list_shares(request: Request, db=Depends(get_db)):
+    return [{"id": s.id, "title": s.title, "url": f"{request.base_url}s/{s.token}",
+             "created_at": s.created_at, "expires_at": s.expires_at}
+            for s in db.scalars(select(Share).order_by(Share.id.desc()))]
+
+
+@app.delete("/api/shares/{sid}")
+def delete_share(sid: int, db=Depends(get_db)):
+    db.execute(delete(ShareItem).where(ShareItem.share_id == sid))
+    db.execute(delete(Share).where(Share.id == sid))
+    db.commit()
+    return {"ok": True}
+
+
+# Public pages (no login): anyone holding the link can open them until it expires or is revoked.
+
+def live_share(db, token):
+    sh = db.scalar(select(Share).where(Share.token == token))
+    if not sh or (sh.expires_at and sh.expires_at < datetime.now(timezone.utc)):
+        raise HTTPException(404, "This link is invalid or has expired")
+    return sh
+
+
+def share_contents(db, sh):
+    items = db.scalars(select(ShareItem).where(ShareItem.share_id == sh.id)).all()
+    sets = list(db.scalars(select(GameSet).options(selectinload(GameSet.games))
+                           .where(GameSet.id.in_([i.item_id for i in items if i.kind == "set"]))))
+    games = list(db.scalars(select(Game).where(Game.id.in_([i.item_id for i in items if i.kind == "game"]))))
+    return sets, games
+
+
+@app.get("/s/{token}")
+def share_page(token: str, db=Depends(get_db)):
+    live_share(db, token)                      # still 404s if expired or revoked
+    return RedirectResponse(f"/s/{token}/zip", status_code=302)
+
+@app.get("/s/{token}/zip")
+def share_zip(token: str, db=Depends(get_db)):
+    sh = live_share(db, token)
+    sets, games = share_contents(db, sh)
+    in_sets = {g.id for s in sets for g in s.games}
+
+    def build(zf, used, stats):
+        for s in sets:
+            for g in s.games:
+                add_game(zf, g, f"{safe(s.label)}/", used, stats)
+        for g in games:
+            if g.id not in in_sets:
+                add_game(zf, g, "", used, stats)
+    return zip_response(sh.title, build)
+
+
+@app.get("/s/{token}/game/{game_id}")
+def share_game(token: str, game_id: int, db=Depends(get_db)):
+    sh = live_share(db, token)
+    sets, games = share_contents(db, sh)
+    allowed = {g.id: g for g in games} | {g.id: g for s in sets for g in s.games}
+    g = allowed.get(game_id)
+    path = game_file(g) if g else None
+    if not path:
+        raise HTTPException(404, "file not found")
+    return FileResponse(path, media_type="application/octet-stream", filename=slp_name(g))
+
+
+# ================================================================ tournament zip import
+
+MAX_ZIP_FILES = 2000
+MAX_ZIP_BYTES = 3 * 1024 ** 3
+
+
+def match_port(info, tags, chars):
+    """Port of the player that matches your tag (first choice) or character, else None."""
+    for p in info["players"]:
+        tag, code = (p["tag"] or "").lower(), (p["connect_code"] or "").lower()
+        if any(t in tag or t in code for t in tags):
+            return p["port"]
+    for p in info["players"]:
+        if (p["character"] or "").lower() in chars:
+            return p["port"]
+    return None
+
+
+@app.post("/api/import-zip")
+def import_zip(file: UploadFile = File(...), tags: str = Form(""), characters: str = Form(""),
+               db=Depends(get_db)):
+    my_tags = [t.strip().lower() for t in tags.split(",") if t.strip()]
+    my_chars = [c.strip().lower() for c in characters.split(",") if c.strip()]
+    if not my_tags and not my_chars:
+        raise HTTPException(400, "enter your tag or your character")
+
+    stats = {"scanned": 0, "failed": 0, "added": 0, "duplicates": 0}
+    groups_out, games_out = [], []
+
+    with tempfile.TemporaryDirectory() as tmp:
+        zpath = os.path.join(tmp, "upload.zip")
+        with open(zpath, "wb") as fh:
+            shutil.copyfileobj(file.file, fh)
+        try:
+            zf = zipfile.ZipFile(zpath)
+        except zipfile.BadZipFile:
+            raise HTTPException(400, "that is not a valid zip file")
+
+        with zf:
+            members = [m for m in zf.infolist()
+                       if not m.is_dir() and m.filename.lower().endswith(".slp") and "__MACOSX" not in m.filename]
+            if len(members) > MAX_ZIP_FILES or sum(m.file_size for m in members) > MAX_ZIP_BYTES:
+                raise HTTPException(400, "that zip is too large")
+            parsed = []
+            for n, m in enumerate(members):
+                path = os.path.join(tmp, f"{n}.slp")
+                with zf.open(m) as src, open(path, "wb") as dst:
+                    shutil.copyfileobj(src, dst)
+                stats["scanned"] += 1
+                try:
+                    info = parse_slp(path)
+                except Exception:
+                    stats["failed"] += 1
+                    continue
+                parsed.append({"name": os.path.basename(m.filename), "path": path, "info": info,
+                               "mine": match_port(info, my_tags, my_chars)})
+
+        def pkey(p):
+            return (p["tag"] or p["connect_code"] or "c:" + str(p["character"])).lower()
+
+        parsed.sort(key=lambda x: x["info"]["played_at"] or datetime.min.replace(tzinfo=timezone.utc))
+        groups, latest = [], {}
+        for it in parsed:
+            key = frozenset(pkey(p) for p in it["info"]["players"])
+            when = it["info"]["played_at"]
+            g = latest.get(key)
+            if g and when and g["last"] and (when - g["last"]) <= timedelta(minutes=30):
+                g["items"].append(it)
+                g["last"] = when
+            else:
+                g = {"items": [it], "last": when}
+                groups.append(g)
+                latest[key] = g
+
+        for g in groups:
+            if not any(it["mine"] for it in g["items"]):
+                continue
+            mine_by_id, ids = {}, []
+            for it in g["items"]:
+                with open(it["path"], "rb") as fh:
+                    file_hash = hashlib.sha256(fh.read()).hexdigest()
+                if db.scalar(select(Game.id).where(Game.file_hash == file_hash)):
+                    stats["duplicates"] += 1
+                    continue
+                dest = UPLOAD_DIR / f"{file_hash}.slp"
+                shutil.copyfile(it["path"], dest)
+                info = it["info"]
+                game = Game(
+                    filename=it["name"], file_path=str(dest), file_hash=file_hash, stage=info["stage"],
+                    played_at=info["played_at"], duration_frames=info["duration_frames"],
+                    end_method=info["end_method"], players=[GamePlayer(**p) for p in info["players"]],
+                )
+                db.add(game)
+                db.flush()
+                ids.append(game.id)
+                mine_by_id[game.id] = it["mine"]
+                stats["added"] += 1
+            if not ids:
+                continue
+
+            first = g["items"][0]["info"]
+            gi = len(groups_out)
+            groups_out.append({
+                "label": " vs ".join(p["tag"] or p["character"] for p in first["players"]),
+                "date": first["played_at"].date().isoformat() if first["played_at"] else None,
+                "count": len(ids),
+            })
+            for gid in ids:
+                games_out.append({"id": gid, "group": gi, "mine_port": mine_by_id.get(gid)})
+        db.commit()
+
+    return {**stats, "groups": groups_out, "games": games_out}
+@app.post("/api/players/{pid}/me")
+def mark_me(pid: int, db=Depends(get_db)):
+    p = db.get(Player, pid)
+    if not p:
+        raise HTTPException(404, "no such player")
+    p.is_me = True
+    db.commit()
+    return {"ok": True}
+
+
+@app.get("/api/library")
+def library(char: str | None = None, opp: str | None = None, event: str | None = None,
+            db=Depends(get_db)):
+    """Browse by matchup: opponent character -> opponent player -> tournament -> games."""
+    me, other = aliased(GamePlayer), aliased(GamePlayer)
+    me_p, other_p = aliased(Player), aliased(Player)
+    other_name = func.coalesce(other_p.name, other.tag, "Unknown")
+    event_name = func.coalesce(GameSet.event, "No event")
+
+    base = (
+        select(Game.id.label("gid"), Game.played_at.label("ts"), other.character.label("ochar"),
+               other_name.label("oname"), event_name.label("ev"), GameSet.event_url.label("url"))
+        .select_from(Game)
+        .join(me, me.game_id == Game.id)
+        .join(me_p, (me_p.id == me.player_id) & me_p.is_me.is_(True))      # my side
+        .join(other, (other.game_id == Game.id) & (other.id != me.id))      # the other side
+        .outerjoin(other_p, other_p.id == other.player_id)
+        .outerjoin(GameSet, GameSet.id == Game.set_id)
+    )
+    if char:
+        base = base.where(other.character == char)
+    if opp:
+        base = base.where(other_name == opp)
+    if event:
+        base = base.where(event_name == event)
+    sub = base.subquery()
+    has_me = bool(db.scalar(select(func.count()).select_from(Player).where(Player.is_me.is_(True))))
+
+    if char and opp and event:                      # last level: the games themselves
+        ids = list(dict.fromkeys(db.scalars(select(sub.c.gid).order_by(sub.c.ts.desc().nullslast()))))[:200]
+        found = {g.id: g for g in db.scalars(
+            select(Game).options(selectinload(Game.players).selectinload(GamePlayer.player),
+                                 selectinload(Game.set)).where(Game.id.in_(ids)))}
+        return {"level": "games", "has_me": has_me, "items": [],
+                "games": [game_out(found[i]) for i in ids if i in found]}
+
+    key, level = (sub.c.ochar, "chars") if not char else (sub.c.oname, "players") if not opp else (sub.c.ev, "events")
+    count = func.count(func.distinct(sub.c.gid))
+    latest = func.max(sub.c.ts)
+    rows = db.execute(
+        select(key, count, latest, func.max(sub.c.url)).group_by(key)
+        .order_by(latest.desc().nullslast() if level == "events" else count.desc())
+    ).all()
+    return {"level": level, "has_me": has_me, "games": [],
+            "items": [{"name": n, "count": c, "last": ts, "url": u} for n, c, ts, u in rows]}
+@app.get("/api/games/by-ids")
+def games_by_ids(ids: str, db=Depends(get_db)):
+    want = [int(i) for i in ids.split(",") if i.isdigit()]
+    rows = db.scalars(
+        select(Game).options(selectinload(Game.players).selectinload(GamePlayer.player),
+                             selectinload(Game.set)).where(Game.id.in_(want)))
+    return [game_out(g) for g in rows]
+
+
+@app.get("/api/snapshot")
+def snapshot(ids: str, db=Depends(get_db)):
+    """Current set + player assignments for these games, used to undo later."""
+    want = [int(i) for i in ids.split(",") if i.isdigit()]
+    rows = db.scalars(select(Game).options(selectinload(Game.players)).where(Game.id.in_(want)))
+    return [{"id": g.id, "set_id": g.set_id,
+             "players": [{"port": p.port, "player_id": p.player_id} for p in g.players]}
+            for g in rows]
+
+
+class RestoreIn(BaseModel):
+    games: list[dict]
+    delete_sets: list[int] = []
+
+
+@app.post("/api/restore")
+def restore(body: RestoreIn, db=Depends(get_db)):
+    for snap in body.games:
+        g = db.get(Game, snap["id"])
+        if not g:
+            continue
+        g.set_id = snap["set_id"]
+        by_port = {p["port"]: p["player_id"] for p in snap["players"]}
+        for gp in g.players:
+            if gp.port in by_port:
+                gp.player_id = by_port[gp.port]
+    db.flush()
+    for sid in body.delete_sets:
+        gs = db.get(GameSet, sid)
+        if gs:
+            db.execute(delete(FolderItem).where(FolderItem.kind == "set", FolderItem.item_id == sid))
+            db.delete(gs)
+    db.commit()
+    return {"ok": True}
+@app.get("/api/filter-options")
+def filter_options(db=Depends(get_db)):
+    events = db.scalars(select(GameSet.event).where(GameSet.event.is_not(None), GameSet.event != "")
+                        .distinct().order_by(GameSet.event)).all()
+    stages = db.scalars(select(Game.stage).where(Game.stage.is_not(None))
+                        .distinct().order_by(Game.stage)).all()
+    return {"events": events, "stages": stages}
 app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
