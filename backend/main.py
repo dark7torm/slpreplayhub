@@ -7,7 +7,7 @@ from fastapi import FastAPI, UploadFile, File, Depends, HTTPException, Response,
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from sqlalchemy import select, func, delete, create_engine, text
+from sqlalchemy import select, func, delete, update, create_engine, text
 from sqlalchemy.orm import aliased, selectinload
 from starlette.background import BackgroundTask
 from db import Session, Game, GamePlayer, GameSet, Player, Folder, FolderItem, Share, ShareItem
@@ -50,7 +50,35 @@ def game_out(g: Game):
         ],
     }
 
+@app.post("/api/upload")
+def upload(file: UploadFile = File(...), db=Depends(get_db)):
+    data = file.file.read()
+    file_hash = hashlib.sha256(data).hexdigest()
 
+    if db.scalar(select(Game).where(Game.file_hash == file_hash)):
+        return {"filename": file.filename, "status": "duplicate"}
+
+    dest = UPLOAD_DIR / f"{file_hash}.slp"
+    dest.write_bytes(data)
+    try:
+        info = parse_slp(str(dest))
+    except Exception as e:
+        dest.unlink()
+        return {"filename": file.filename, "status": "failed", "error": repr(e)}
+
+    game = Game(
+        filename=file.filename,
+        file_path=str(dest),
+        file_hash=file_hash,
+        stage=info["stage"],
+        played_at=info["played_at"],
+        duration_frames=info["duration_frames"],
+        end_method=info["end_method"],
+        players=[GamePlayer(**p) for p in info["players"]],
+    )
+    db.add(game)
+    db.commit()
+    return {"filename": file.filename, "status": "ok", "id": game.id}
 # ---------------------------------------------------------------- search
 
 def game_filter_query(player=None, event=None, char=None, vs_char=None, player_id=None,
@@ -820,11 +848,11 @@ def match_port(info, tags, chars):
 
 @app.post("/api/import-zip")
 def import_zip(file: UploadFile = File(...), tags: str = Form(""), characters: str = Form(""),
-               db=Depends(get_db)):
+               import_all: bool = Form(False), db=Depends(get_db)):
     my_tags = [t.strip().lower() for t in tags.split(",") if t.strip()]
     my_chars = [c.strip().lower() for c in characters.split(",") if c.strip()]
-    if not my_tags and not my_chars:
-        raise HTTPException(400, "enter your tag or your character")
+    if not my_tags and not my_chars and not import_all:               
+        raise HTTPException(400, "enter your tag or your character, or import every set") 
 
     stats = {"scanned": 0, "failed": 0, "added": 0, "duplicates": 0}
     groups_out, games_out = [], []
@@ -922,21 +950,21 @@ def mark_me(pid: int, db=Depends(get_db)):
     return {"ok": True}
 
 
-@app.get("/api/library")
-def library(char: str | None = None, opp: str | None = None, event: str | None = None,
-            db=Depends(get_db)):
-    """Browse by matchup: opponent character -> opponent player -> tournament -> games."""
+def library_sub(char, opp, event, player_id=None):
+    """One row per game for a player (you, unless player_id is given), narrowed to one library folder."""
     me, other = aliased(GamePlayer), aliased(GamePlayer)
     me_p, other_p = aliased(Player), aliased(Player)
     other_name = func.coalesce(other_p.name, other.tag, "Unknown")
     event_name = func.coalesce(GameSet.event, "No event")
+    mine = (me_p.id == player_id) if player_id else me_p.is_me.is_(True)
 
     base = (
         select(Game.id.label("gid"), Game.played_at.label("ts"), other.character.label("ochar"),
-               other_name.label("oname"), event_name.label("ev"), GameSet.event_url.label("url"))
+               other_name.label("oname"), event_name.label("ev"), GameSet.event_url.label("url"),
+               other.player_id.label("opid"))
         .select_from(Game)
         .join(me, me.game_id == Game.id)
-        .join(me_p, (me_p.id == me.player_id) & me_p.is_me.is_(True))      # my side
+        .join(me_p, (me_p.id == me.player_id) & mine)                      # the player's side
         .join(other, (other.game_id == Game.id) & (other.id != me.id))      # the other side
         .outerjoin(other_p, other_p.id == other.player_id)
         .outerjoin(GameSet, GameSet.id == Game.set_id)
@@ -947,26 +975,61 @@ def library(char: str | None = None, opp: str | None = None, event: str | None =
         base = base.where(other_name == opp)
     if event:
         base = base.where(event_name == event)
-    sub = base.subquery()
+    return base.subquery()
+
+
+def library_contents(db, char, opp, event, player_id=None):
+    """Everything under one library folder: its sets, plus games that aren't in a set."""
+    sub = library_sub(char, opp, event, player_id)
+    ids = list(dict.fromkeys(db.scalars(select(sub.c.gid).order_by(sub.c.ts.desc().nullslast()))))
+    found = {g.id: g for g in db.scalars(
+        select(Game).options(selectinload(Game.players).selectinload(GamePlayer.player),
+                             selectinload(Game.set).selectinload(GameSet.games))
+        .where(Game.id.in_(ids)))}
+    sets, loose, seen = [], [], set()
+    for gid in ids:
+        g = found.get(gid)
+        if not g:
+            continue
+        if not g.set_id:
+            loose.append(game_out(g))
+        elif g.set_id not in seen:
+            seen.add(g.set_id)
+            sets.append({"id": g.set.id, "label": g.set.label, "event": g.set.event,
+                         "event_url": g.set.event_url, "played_on": g.set.played_on,
+                         "games": len(g.set.games)})
+    return {"sets": sets, "games": loose}
+
+
+@app.get("/api/library")
+def library(char: str | None = None, opp: str | None = None, event: str | None = None,
+            player_id: int | None = None, db=Depends(get_db)):
+    """Browse by matchup: opponent character -> opponent player -> tournament -> sets."""
     has_me = bool(db.scalar(select(func.count()).select_from(Player).where(Player.is_me.is_(True))))
 
-    if char and opp and event:                      # last level: the games themselves
-        ids = list(dict.fromkeys(db.scalars(select(sub.c.gid).order_by(sub.c.ts.desc().nullslast()))))[:200]
-        found = {g.id: g for g in db.scalars(
-            select(Game).options(selectinload(Game.players).selectinload(GamePlayer.player),
-                                 selectinload(Game.set)).where(Game.id.in_(ids)))}
-        return {"level": "games", "has_me": has_me, "items": [],
-                "games": [game_out(found[i]) for i in ids if i in found]}
+    if char and opp and event:                      # last level: the sets themselves
+        return {"level": "sets", "has_me": has_me, "items": [],
+                **library_contents(db, char, opp, event, player_id)}
 
+    sub = library_sub(char, opp, event, player_id)
     key, level = (sub.c.ochar, "chars") if not char else (sub.c.oname, "players") if not opp else (sub.c.ev, "events")
     count = func.count(func.distinct(sub.c.gid))
     latest = func.max(sub.c.ts)
     rows = db.execute(
-        select(key, count, latest, func.max(sub.c.url)).group_by(key)
+        select(key, count, latest, func.max(sub.c.url), func.max(sub.c.opid)).group_by(key)
         .order_by(latest.desc().nullslast() if level == "events" else count.desc())
     ).all()
-    return {"level": level, "has_me": has_me, "games": [],
-            "items": [{"name": n, "count": c, "last": ts, "url": u} for n, c, ts, u in rows]}
+    return {"level": level, "has_me": has_me, "sets": [], "games": [],
+            "items": [{"name": n, "count": c, "last": ts, "url": u, "player_id": pid}
+                         for n, c, ts, u, pid in rows]}
+
+
+@app.get("/api/library/contents")
+def library_folder_contents(char: str | None = None, opp: str | None = None,
+                            event: str | None = None, player_id: int | None = None,
+                            db=Depends(get_db)):
+    """What a ticked library folder expands to when you download, share or delete it."""
+    return library_contents(db, char, opp, event, player_id)
 @app.get("/api/games/by-ids")
 def games_by_ids(ids: str, db=Depends(get_db)):
     want = [int(i) for i in ids.split(",") if i.isdigit()]
@@ -976,40 +1039,6 @@ def games_by_ids(ids: str, db=Depends(get_db)):
     return [game_out(g) for g in rows]
 
 
-@app.get("/api/snapshot")
-def snapshot(ids: str, db=Depends(get_db)):
-    """Current set + player assignments for these games, used to undo later."""
-    want = [int(i) for i in ids.split(",") if i.isdigit()]
-    rows = db.scalars(select(Game).options(selectinload(Game.players)).where(Game.id.in_(want)))
-    return [{"id": g.id, "set_id": g.set_id,
-             "players": [{"port": p.port, "player_id": p.player_id} for p in g.players]}
-            for g in rows]
-
-
-class RestoreIn(BaseModel):
-    games: list[dict]
-    delete_sets: list[int] = []
-
-
-@app.post("/api/restore")
-def restore(body: RestoreIn, db=Depends(get_db)):
-    for snap in body.games:
-        g = db.get(Game, snap["id"])
-        if not g:
-            continue
-        g.set_id = snap["set_id"]
-        by_port = {p["port"]: p["player_id"] for p in snap["players"]}
-        for gp in g.players:
-            if gp.port in by_port:
-                gp.player_id = by_port[gp.port]
-    db.flush()
-    for sid in body.delete_sets:
-        gs = db.get(GameSet, sid)
-        if gs:
-            db.execute(delete(FolderItem).where(FolderItem.kind == "set", FolderItem.item_id == sid))
-            db.delete(gs)
-    db.commit()
-    return {"ok": True}
 @app.get("/api/filter-options")
 def filter_options(db=Depends(get_db)):
     events = db.scalars(select(GameSet.event).where(GameSet.event.is_not(None), GameSet.event != "")
@@ -1017,4 +1046,109 @@ def filter_options(db=Depends(get_db)):
     stages = db.scalars(select(Game.stage).where(Game.stage.is_not(None))
                         .distinct().order_by(Game.stage)).all()
     return {"events": events, "stages": stages}
+# ================================================================ to review
+
+PIPELINE_GAP = timedelta(minutes=30)
+
+
+def slot_name(p: GamePlayer) -> str:
+    """Who a slot is: the player you assigned, else the tag, else the code, else the character."""
+    return (p.player.name if p.player else None) or p.tag or p.connect_code or p.character or "Unknown"
+
+
+def pipeline_groups(db):
+    """Games not in a set yet, grouped into likely sets: same two players, each game within 30 minutes of the last."""
+    games = db.scalars(
+        select(Game)
+        .options(selectinload(Game.players).selectinload(GamePlayer.player), selectinload(Game.set))
+        .where(Game.set_id.is_(None))
+        .order_by(Game.played_at.asc().nullsfirst(), Game.id.asc())
+    ).all()
+
+    groups, open_by_key = [], {}
+    for g in games:
+        key = frozenset(slot_name(p).lower() for p in g.players)
+        grp = open_by_key.get(key)
+        if grp and g.played_at and grp["last"] and g.played_at - grp["last"] <= PIPELINE_GAP:
+            grp["games"].append(g)
+            grp["last"] = g.played_at
+        else:
+            grp = {"games": [g], "last": g.played_at}
+            groups.append(grp)
+            open_by_key[key] = grp
+    groups.sort(key=lambda x: x["last"] or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
+    return games, groups
+
+
+@app.get("/api/pipeline")
+def pipeline(page: int = 1, per_page: int = 20, db=Depends(get_db)):
+    page = max(page, 1)
+    per_page = min(max(per_page, 1), 100)
+    games, groups = pipeline_groups(db)
+    out = []
+    for grp in groups[(page - 1) * per_page: page * per_page]:
+        first = grp["games"][0]
+        slots = sorted(first.players, key=lambda p: p.port)
+        out.append({
+            "label": " vs ".join(slot_name(p) for p in slots),
+            "date": first.played_at.date().isoformat() if first.played_at else None,
+            "games": [game_out(g) for g in grp["games"]],
+        })
+    return {"groups": out, "total_groups": len(groups), "total_games": len(games)}
+
+
+@app.get("/api/pipeline/count")
+def pipeline_count(db=Depends(get_db)):
+    n = db.scalar(select(func.count()).select_from(Game).where(Game.set_id.is_(None)))
+    return {"games": n}
+# ================================================================ edit players and events
+
+class PlayerPatch(BaseModel):
+    name: str
+
+
+@app.patch("/api/players/{pid}")
+def rename_player(pid: int, body: PlayerPatch, db=Depends(get_db)):
+    p = db.get(Player, pid)
+    if not p:
+        raise HTTPException(404, "no such player")
+    name = body.name.strip()
+    if not name:
+        raise HTTPException(400, "name can't be empty")
+    other = db.scalar(select(Player).where(func.lower(Player.name) == name.lower(), Player.id != pid))
+    if other:                                       # same name as someone else: merge into them
+        db.execute(update(GamePlayer).where(GamePlayer.player_id == pid).values(player_id=other.id))
+        if p.is_me:
+            other.is_me = True
+        db.delete(p)
+        db.commit()
+        return {"merged_into": other.id}
+    p.name = name
+    db.commit()
+    return {"id": pid}
+
+
+class EventPatch(BaseModel):
+    event: str                  # the current event name
+    new_name: str | None = None
+    event_url: str | None = None
+
+
+@app.patch("/api/events")
+def edit_event(body: EventPatch, db=Depends(get_db)):
+    """Renames an event and/or changes its link on every set that has this event name."""
+    sets = db.scalars(select(GameSet).where(GameSet.event == body.event)).all()
+    if not sets:
+        raise HTTPException(404, "no sets have that event")
+    if body.event_url and not re.match(r"https?://", body.event_url):
+        raise HTTPException(400, "the link must start with http:// or https://")
+    for s in sets:
+        if body.new_name and body.new_name.strip():
+            s.event = body.new_name.strip()
+        if "event_url" in body.model_fields_set:
+            s.event_url = body.event_url or None
+    db.commit()
+    return {"updated": len(sets)}
+
+
 app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")

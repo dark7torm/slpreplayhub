@@ -58,6 +58,7 @@
   }
   .panel input[type=text] { width: 140px; }
   .panel label { display: flex; align-items: center; gap: .3rem; color: var(--muted); }
+  .zip-options { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; width: 100%; }
 
   /* character dropdown */
   .character-dropdown { position: relative; width: 220px; min-width: 220px; flex: 0 0 220px; align-self: center; z-index: 10; }
@@ -126,7 +127,11 @@
 <nav id="topnav"></nav>
 
 <div class="panel">
-  <input type="file" id="zfile" accept=".zip">
+  <input type="file" id="files" multiple accept=".slp,.zip">
+  <button id="up">Upload</button>
+  <span id="st" class="muted"></span>
+  <div id="zipOpts" class="zip-options" style="display:none">
+  <span class="muted">Zip files keep only your sets (matched by tag or character), unless you tick "Import every set":</span>
   <input type="text" id="ztags" placeholder="'KBK, MCK, etc.'">
   <details class="character-dropdown" id="charDropdown">
     <summary id="charSummary">Select your character(s)</summary>
@@ -160,9 +165,8 @@
     </div>
   </details>
 
-  <input type="text" id="zname" placeholder="My Player Name">
-  <button id="zgo">Import tournament zip</button>
-  <span id="zst" class="muted"></span>
+  <label><input type="checkbox" id="zall"> Import every set (for other players' replays)</label>
+  </div>
 </div>
 
 <div class="panel" id="sqlPanel" style="display:none">
@@ -227,6 +231,14 @@
   <div class="row end"><button id="scancel">Cancel</button><button id="ssave" class="primary">Save</button></div>
 </dialog>
 
+<dialog id="evd">
+  <h3>Edit event</h3>
+  <div class="muted">Applies to every set from this event.</div>
+  <div class="row"><label>Name</label><input type="text" id="evn"></div>
+  <div class="row"><label>Link</label><input type="text" id="evu" placeholder="start.gg/parry.gg link"></div>
+  <div class="row end"><button id="evcancel">Cancel</button><button id="evsave" class="primary">Save</button></div>
+</dialog>
+
 <dialog id="ed">
   <h3>Edit set</h3>
   <div class="row"><label>Label</label><input type="text" id="el"></div>
@@ -254,23 +266,28 @@ const api = (url, body, method = "POST") =>
 let view = { mode: "library" };
 let games, sides, players;                         // filled in when a page or dialog opens
 let editId, editSource;
-const undoStack = [];
 const PAGE_SIZE = 50;
 const selection = new Map();                       // ticked rows survive search/page changes: "game:12" -> { kind, id, game }
 const selKey = (kind, id) => kind + ":" + id;
+const folderPicks = new Map();                     // ticked library folder -> the selection keys it added
 let renderSeq = 0;
+let pending = 0;
+const PIPELINE_PAGE = 20;                          // likely sets shown per page on the To review tab
 
 // ---------- top navigation ----------
-const NAV = { home: "My Hub", all: "All games", sql: "SQL explorer", shares: "Shared links" };
-const TAB_OF = { library: "home", search: "all", sql: "sql", shares: "shares" };
+const NAV = { home: "My Hub", players: "Players", pipeline: "To review", all: "All games", sql: "SQL explorer", shares: "Shared links" };
+const TAB_OF = { library: "home", players: "players", pipeline: "pipeline", search: "all", sql: "sql", shares: "shares" };
 function renderNav() {
-  const on = TAB_OF[view.mode];
+  const on = view.mode === "library" && view.player_id ? "players" : TAB_OF[view.mode];
   $("topnav").innerHTML = Object.entries(NAV).map(([k, label]) =>
-    `<a class="link${k === on ? " active" : ""}" data-nav="${k}">${label}</a>`).join("");
+    `<a class="link${k === on ? " active" : ""}" data-nav="${k}">${label}${k === "pipeline" && pending ? `<span class="badge">${pending}</span>` : ""}</a>`).join("");
 }
 
-const undoLink = () => undoStack.length
-  ? `<a class="link" data-undo>Undo last change (${undoStack.length})</a>` : "";
+async function refreshPending() {                  // the number of games waiting in "To review"
+  try { pending = (await get("/api/pipeline/count")).games; } catch { return; }
+  renderNav();
+}
+
 
 // ---------- character pickers ----------
 function renderPickerSummary(summary, picker, emptyText) {
@@ -313,13 +330,22 @@ const formatGame = g => g.players.map(p => {
   return `<span class="${p.won ? "win" : ""}">${name} (${esc(p.character)})</span>`;
 }).join(" vs ");
 
-const checkbox = (kind, id) =>
-  `<input type="checkbox" class="pick" data-k="${kind}" data-id="${id}" ${selection.has(selKey(kind, id)) ? "checked" : ""}>`;
+const checkbox = (kind, id, grp) =>
+  `<input type="checkbox" class="pick" data-k="${kind}" data-id="${id}"${grp === undefined ? "" : ` data-grp="${grp}"`} ${selection.has(selKey(kind, id)) ? "checked" : ""}>`;
+const folderCheckbox = next =>
+  `<input type="checkbox" class="pick" data-k="folder" data-folder="${esc(JSON.stringify(next))}" ${folderPicks.has(JSON.stringify(next)) ? "checked" : ""}>`;
 const row = (pick, name, details, date, actions) =>
   `<tr><td class="pick">${pick || ""}<td>${name}<td class="muted">${details || ""}<td class="muted">${date || ""}<td class="actions">${actions || ""}</tr>`;
-const picked = () => view.mode === "review"
-  ? [...document.querySelectorAll(".pick:checked")].map(c => ({ kind: c.dataset.k, id: +c.dataset.id }))
-  : [...selection.values()].map(({ kind, id }) => ({ kind, id }));
+const picked = () => [...selection.values()].map(({ kind, id }) => ({ kind, id }));
+function setSelected(kind, id, on) {
+  const key = selKey(kind, id);
+  if (on) selection.set(key, { kind, id, game: kind === "game" ? games.find(g => g.id === id) : null });
+  else selection.delete(key);
+}
+const groupBoxes = grp => [...document.querySelectorAll(`.pick[data-grp="${grp}"]`)];
+function selectGroup(grp) {
+  groupBoxes(grp).forEach(c => { c.checked = true; setSelected("game", +c.dataset.id, true); });
+}
 const selectedGames = () => [...selection.values()].filter(s => s.kind === "game").map(s => s.game);
 
 // Fetches one page of games and the total match count (from the X-Total-Count header).
@@ -327,6 +353,18 @@ async function getGamesPage(params, page) {
   const qs = (params ? params + "&" : "") + `page=${page}&per_page=${PAGE_SIZE}`;
   const r = await fetch("/api/games?" + qs);
   return { items: await r.json(), total: +r.headers.get("X-Total-Count") || 0 };
+}
+
+function pagerMarkup(page, perPage, total, unit) {
+  const pages = Math.max(1, Math.ceil(total / perPage));
+  const from = total ? (page - 1) * perPage + 1 : 0;
+  const to = Math.min(page * perPage, total);
+  return `<span>${from}-${to} of ${total}${unit}</span>
+    <span class="pages">
+      <button data-page="${page - 1}" ${page <= 1 ? "disabled" : ""}>Previous</button>
+      <span>Page ${page} of ${pages}</span>
+      <button data-page="${page + 1}" ${page >= pages ? "disabled" : ""}>Next</button>
+    </span>`;
 }
 
 // If a link is given (or was pasted into the Event box), look it up so the title and date are filled in.
@@ -353,9 +391,9 @@ async function resolveEvent(eventText, linkText, dateText) {
 // ---------- main render ----------
 async function render() {
   renderNav();
-  if (view.mode === "review") return renderReview();
   const seq = ++renderSeq;
   let crumbs = "", tools = "", html = "", pagerHtml = "", list = [];
+  const heads = {}, groupOf = {};                  // To review tab: section header above a game, and each game's section
 
   if (view.mode === "set") {
     const info = (await get("/api/sets")).find(s => s.id === view.id) || {};
@@ -368,34 +406,74 @@ async function render() {
 
   } else if (view.mode === "library") {
     const q = new URLSearchParams();
-    for (const k of ["char", "opp", "event"]) if (view[k]) q.set(k, view[k]);
+    for (const k of ["player_id", "char", "opp", "event"]) if (view[k]) q.set(k, view[k]);
     const d = await get("/api/library?" + q);
 
-    const parts = [view.char && "vs " + view.char, view.opp && "vs " + view.opp, view.event].filter(Boolean);
-    crumbs = parts.map(esc).join(" / ");
-    if (parts.length) {
+    // Browsing another player's games: their id and name are carried through every link below.
+    const who = view.player_id ? { player_id: view.player_id, name: view.name } : {};
+    const here = [view.char && "vs " + view.char, view.opp && "vs " + view.opp, view.event].filter(Boolean);
+    crumbs = [view.player_id && view.name, ...here].filter(Boolean).map(esc).join(" / ");
+    if (here.length) {
       const up = view.event ? { char: view.char, opp: view.opp } : view.opp ? { char: view.char } : {};
-      tools = `<a class="link" data-lib="${esc(JSON.stringify(up))}">Back</a>`;
+      tools = `<a class="link" data-lib="${esc(JSON.stringify({ ...who, ...up }))}">Back</a>`;
+      if (view.event && view.event !== "No event")
+        tools += ` <a class="link" data-eevt="${esc(view.event)}" data-url="${esc((d.sets[0] && d.sets[0].event_url) || "")}">Edit event</a>`;
     }
-    if (!d.has_me) {
+    if (!view.player_id && !d.has_me) {
       const known = await get("/api/players");
       tools += ` <span class="muted">Which player are you?</span>
         <select id="meSel">${known.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join("")}</select>
         <button data-setme>That's me</button>`;
-    } else if (!parts.length && !d.items.length && !d.games.length) {
+    } else if (!view.player_id && !here.length && !d.items.length) {
       tools += ` <span class="muted">No games found for you yet. When adding games to a set, type your player name for your side.</span>`;
     }
     html += d.items.map(i => {
-      const next = d.level === "chars" ? { char: i.name }
-        : d.level === "players" ? { char: view.char, opp: i.name }
-        : { char: view.char, opp: view.opp, event: i.name };
+      const next = d.level === "chars" ? { ...who, char: i.name }
+        : d.level === "players" ? { ...who, char: view.char, opp: i.name }
+        : { ...who, char: view.char, opp: view.opp, event: i.name };
       const label = d.level === "events" ? esc(i.name) : "vs " + esc(i.name);
-      return row("", `<a class="link" data-lib="${esc(JSON.stringify(next))}">${label}</a>`,
+      return row(folderCheckbox(next), `<a class="link" data-lib="${esc(JSON.stringify(next))}">${label}</a>`,
         `${i.count} game${i.count === 1 ? "" : "s"}`, (i.last || "").slice(0, 10),
-        d.level === "events" && i.url && /^https?:/.test(i.url)
-          ? `<a class="link" href="${esc(i.url)}" target="_blank" rel="noopener">Event page</a>` : "");
+        (d.level === "events" && i.url && /^https?:/.test(i.url)
+          ? `<a class="link" href="${esc(i.url)}" target="_blank" rel="noopener">Event page</a>` : "") +
+        (d.level === "events" && i.name !== "No event"
+          ? `<a class="link" data-eevt="${esc(i.name)}" data-url="${esc(i.url || "")}">Edit</a>` : "") +
+        (d.level === "players" && i.player_id
+          ? `<a class="link" data-rplayer="${i.player_id}" data-name="${esc(i.name)}">Rename</a>` : ""));
     }).join("");
-    list = d.games;
+    html += d.sets.map(s => row(checkbox("set", s.id),
+      `<a class="link" data-s="${s.id}" data-label="${esc(s.label)}">${esc(s.label)}</a>`,
+      `${s.games} game${s.games === 1 ? "" : "s"}${s.event ? " &middot; " + eventLink(s.event, s.event_url) : ""}`,
+      (s.played_on || "").slice(0, 10),
+      `<a class="link" href="/api/sets/${s.id}/download" title="Download as zip">Download</a>` +
+      `<a class="link" data-eset="${esc(JSON.stringify(s))}">Edit</a>`)).join("");
+    list = d.games;                                  // games that aren't in a set yet
+
+  } else if (view.mode === "pipeline") {
+    const page = view.page || 1;
+    const p = await get(`/api/pipeline?page=${page}&per_page=${PIPELINE_PAGE}`);
+    const pages = Math.max(1, Math.ceil(p.total_groups / PIPELINE_PAGE));
+    if (!p.groups.length && page > 1) { view.page = pages; return render(); }
+    crumbs = p.total_games
+      ? `${p.total_games} game${p.total_games === 1 ? "" : "s"} to review <span class="badge">${p.total_groups} likely set${p.total_groups === 1 ? "" : "s"}</span>`
+      : "Nothing to review. Games you upload that aren't in a set yet will show up here.";
+    p.groups.forEach((gr, i) => {
+      gr.games.forEach(g => { list.push(g); groupOf[g.id] = i; });
+      heads[gr.games[0].id] = `<tr><td colspan="5"><b>${esc(gr.label)}</b>
+        <span class="muted">${gr.games.length} game${gr.games.length === 1 ? "" : "s"} ${esc(gr.date || "")}</span>
+        <a class="link" data-rgrp="${i}" style="margin-left:.6rem">select</a>
+        <a class="link" data-rmake="${i}" style="margin-left:.6rem">make set</a>
+        <a class="link" data-rdel="${i}" style="margin-left:.6rem">delete</a></td></tr>`;
+    });
+    pagerHtml = pagerMarkup(page, PIPELINE_PAGE, p.total_groups, " sets");
+
+  } else if (view.mode === "players") {
+    const known = (await get("/api/players")).filter(p => p.games).sort((a, b) => b.games - a.games);
+    html += known.map(p => row(folderCheckbox({ player_id: p.id }),
+      `<a class="link" data-lib="${esc(JSON.stringify({ player_id: p.id, name: p.name }))}">${esc(p.name)}</a>` +
+        (p.is_me ? `<span class="badge">you</span>` : ""),
+      `${p.games} game${p.games === 1 ? "" : "s"}`, "",
+      `<a class="link" data-rplayer="${p.id}" data-name="${esc(p.name)}">Rename</a>`)).join("");
 
   } else if (view.mode === "sql") {
     list = view.result ? view.result.games : [];
@@ -412,17 +490,10 @@ async function render() {
     const pages = Math.max(1, Math.ceil(res.total / PAGE_SIZE));
     if (!res.items.length && page > 1) { view.page = pages; return render(); }
     list = res.items;
-    const from = res.total ? (page - 1) * PAGE_SIZE + 1 : 0;
-    const to = Math.min(page * PAGE_SIZE, res.total);
-    pagerHtml = `<span>${from}-${to} of ${res.total}</span>
-      <span class="pages">
-        <button data-page="${page - 1}" ${page <= 1 ? "disabled" : ""}>Previous</button>
-        <span>Page ${page} of ${pages}</span>
-        <button data-page="${page + 1}" ${page >= pages ? "disabled" : ""}>Next</button>
-      </span>`;
+    pagerHtml = pagerMarkup(page, PAGE_SIZE, res.total, "");
   }
 
-  html += list.map(g => row(checkbox("game", g.id), formatGame(g),
+  html += list.map(g => (heads[g.id] || "") + row(checkbox("game", g.id, groupOf[g.id]), formatGame(g),
     esc(g.stage) + (g.set_label ? " &middot; " + (g.set_id ? `<a class="link" data-s="${g.set_id}" data-label="${esc(g.set_label)}">${esc(g.set_label)}</a>` : esc(g.set_label)) : ""),
     (g.played_at || "").slice(0, 10),
     `<a class="link" href="/api/games/${g.id}/download" title="Download the .slp file">Download</a>`)).join("");
@@ -430,7 +501,7 @@ async function render() {
   if (seq !== renderSeq) return;                    // a newer render already replaced this one
   games = list;
   $("crumbs").innerHTML = crumbs;
-  $("tools").innerHTML = tools + " " + undoLink();
+  $("tools").innerHTML = tools;
   $("pager").innerHTML = pagerHtml;
 
   const searching = view.mode === "search";
@@ -444,6 +515,7 @@ async function render() {
 
   $("list").innerHTML = html || `<tr><td colspan="5" class="muted">Nothing here yet.</tr>`;
   updateBar();
+  refreshPending();
 }
 
 function updateBar() {
@@ -458,16 +530,34 @@ document.body.addEventListener("click", async e => {
   const d = e.target.dataset;
 
   if (e.target.classList.contains("pick")) {
-    if (view.mode !== "review") {
-      const id = +d.id, key = selKey(d.k, id);
-      if (e.target.checked) selection.set(key, { kind: d.k, id, game: d.k === "game" ? games.find(g => g.id === id) : null });
-      else selection.delete(key);
+    if (d.k === "folder") {                          // ticking a library folder selects everything inside it
+      const key = d.folder;
+      if (e.target.checked) {
+        const c = await get("/api/library/contents?" + new URLSearchParams(JSON.parse(key)));
+        const keys = [];
+        for (const s of c.sets) {
+          keys.push(selKey("set", s.id));
+          selection.set(keys.at(-1), { kind: "set", id: s.id, game: null });
+        }
+        for (const g of c.games) {
+          keys.push(selKey("game", g.id));
+          selection.set(keys.at(-1), { kind: "game", id: g.id, game: g });
+        }
+        folderPicks.set(key, keys);
+      } else {
+        (folderPicks.get(key) || []).forEach(k => selection.delete(k));
+        folderPicks.delete(key);
+      }
+      return updateBar();
     }
+    setSelected(d.k, +d.id, e.target.checked);
     return updateBar();
   }
 
   if (d.nav) {
     view = d.nav === "all" ? { mode: "search", params: "" }
+      : d.nav === "players" ? { mode: "players" }
+      : d.nav === "pipeline" ? { mode: "pipeline" }
       : d.nav === "sql" ? { mode: "sql" }
       : d.nav === "shares" ? { mode: "shares" }
       : { mode: "library" };
@@ -477,6 +567,8 @@ document.body.addEventListener("click", async e => {
   else if (d.s) { view = { mode: "set", id: +d.s, label: d.label, back: view }; render(); }
   else if ("back" in d) { view = view.back || { mode: "library" }; render(); }
   else if (d.lib) { view = { mode: "library", ...JSON.parse(d.lib) }; render(); }
+  else if (d.rplayer) renamePlayer(d.rplayer, d.name);
+  else if (d.eevt !== undefined) openEventEdit(d.eevt, d.url);
   else if (d.page) { view.page = +d.page; render(); }
   else if (d.eset) openEdit(JSON.parse(d.eset));
   else if ("setme" in d) { await api("/api/players/" + $("meSel").value + "/me", {}); render(); }
@@ -487,26 +579,29 @@ document.body.addEventListener("click", async e => {
       render();
     }
   }
-  else if ("undo" in d) {
-    const u = undoStack.pop();
-    if (u) await api("/api/restore", u);
-    render();
-  }
-  // review screen
-  else if (d.rgrp !== undefined) {
-    document.querySelectorAll(`.pick[data-grp="${d.rgrp}"]`).forEach(c => c.checked = true);
+  // To review tab: one section per likely set
+  else if (d.rgrp !== undefined) { selectGroup(d.rgrp); updateBar(); }
+  else if (d.rmake !== undefined) {                // select just this section and open the "add to set" dialog
+    selection.clear();
+    folderPicks.clear();
+    document.querySelectorAll(".pick").forEach(c => c.checked = false);
+    selectGroup(d.rmake);
     updateBar();
+    $("bSet").click();
   }
-  else if (d.rsel) {
-    document.querySelectorAll(".pick").forEach(c => c.checked = c.dataset.sorted !== "1");
-    updateBar();
+  else if (d.rdel !== undefined) {
+    const ids = groupBoxes(d.rdel).map(c => +c.dataset.id);
+    if (confirm(`Permanently delete these ${ids.length} replay file(s)?`)) {
+      await api("/api/games/delete", { ids });
+      ids.forEach(id => selection.delete(selKey("game", id)));
+      render();
+    }
   }
-  else if ("rhide" in d) { view.hideSorted = !view.hideSorted; render(); }
-  else if (d.rv === "done") { view = { mode: "library" }; render(); }
 });
 
 $("bClear").onclick = () => {
   selection.clear();
+  folderPicks.clear();
   document.querySelectorAll(".pick").forEach(c => c.checked = false);
   updateBar();
 };
@@ -550,6 +645,7 @@ $("bDelete").onclick = async () => {
   for (const id of setIds) await fetch("/api/sets/" + id, { method: "DELETE" });
   gameIds.forEach(id => selection.delete(selKey("game", id)));
   setIds.forEach(id => selection.delete(selKey("set", id)));
+  folderPicks.clear();
   render();
 };
 
@@ -618,6 +714,77 @@ document.addEventListener("click", e => {          // close the character dropdo
   document.querySelectorAll("details.character-dropdown[open]").forEach(d => { if (!d.contains(e.target)) d.open = false; });
 });
 
+// One upload button for both loose .slp files and tournament zips.
+const isZip = f => /\.zip$/i.test(f.name);
+const isSlp = f => /\.slp$/i.test(f.name);
+
+$("files").onchange = () => {                       // the tag/character options only matter for zips
+  $("zipOpts").style.display = [...$("files").files].some(isZip) ? "" : "none";
+};
+
+async function uploadSlp(file) {                    // -> "ok" | "duplicate" | "failed"
+  const body = new FormData();
+  body.append("file", file);
+  try {
+    const r = await (await fetch("/api/upload", { method: "POST", body })).json();
+    return ["ok", "duplicate"].includes(r.status) ? r.status : "failed";
+  } catch { return "failed"; }
+}
+
+async function importZip(file) {
+  const body = new FormData();
+  body.append("file", file);
+  body.append("import_all", $("zall").checked);
+  body.append("tags", $("ztags").value);
+  body.append("characters",
+    [...$("zchars").querySelectorAll("input:checked")].map(i => DB_NAMES[i.value] || i.value).join(","));
+  const r = await fetch("/api/import-zip", { method: "POST", body });
+  const text = await r.text();
+  let d = null;
+  try { d = JSON.parse(text); } catch {}
+  if (!r.ok || !d) throw new Error((d && d.detail) || text.slice(0, 200) || r.status);
+  return d;
+}
+
+$("up").onclick = async () => {
+  const all = [...$("files").files];
+  const slps = all.filter(isSlp), zips = all.filter(isZip);
+  if (!slps.length && !zips.length) return alert("Choose some .slp files or a .zip first.");
+  if (zips.length && !$("zall").checked && !$("ztags").value.trim() && !$("zchars").querySelector("input:checked"))
+    return alert("For zip files, enter your tag or pick your character first, or tick \"Import every set\".");
+
+  $("up").disabled = true;
+  const counts = { ok: 0, duplicate: 0, failed: 0 };
+  const zipStats = { scanned: 0, added: 0, duplicates: 0, failed: 0 };
+  const review = { items: [], groups: [], mine: {} };
+  try {
+    for (const [i, f] of slps.entries()) {
+      $("st").textContent = ` Uploading file ${i + 1} of ${slps.length}`;
+      counts[await uploadSlp(f)]++;
+    }
+    for (const [i, f] of zips.entries()) {
+      $("st").textContent = ` Importing zip ${i + 1} of ${zips.length}, this can take a while`;
+      const d = await importZip(f);
+      for (const k in zipStats) zipStats[k] += d[k];
+      const offset = review.groups.length;           // keep each zip's groups separate
+      review.groups.push(...d.groups);
+      for (const g of d.games) {
+        review.items.push({ ...g, group: g.group + offset });
+        review.mine[g.id] = g.mine_port;
+      }
+    }
+
+    const summary = [];
+    if (slps.length) summary.push(`${counts.ok} added, ${counts.duplicate} duplicate, ${counts.failed} failed`);
+    if (zips.length) summary.push(`zip: scanned ${zipStats.scanned}, ${zipStats.added} added, ${zipStats.duplicates} already here, ${zipStats.failed} failed, ${review.items.length} game(s) to review`);
+    $("st").textContent = " " + summary.join("; ");
+    if (review.items.length) view = { mode: "pipeline" };
+    render();
+  } catch (err) {
+    $("st").textContent = " Error: " + err.message;
+  } finally { $("up").disabled = false; }
+};
+
 // ---------- add games to a set (with player assignment) ----------
 document.querySelectorAll("input[name=mode]").forEach(r => r.onchange = () => {
   const isNew = document.querySelector("input[name=mode]:checked").value === "new";
@@ -627,9 +794,7 @@ document.querySelectorAll("input[name=mode]").forEach(r => r.onchange = () => {
 
 $("bSet").onclick = async () => {
   try {
-    const chosen = view.mode === "review"
-      ? games.filter(g => picked().some(i => i.kind === "game" && i.id === g.id))
-      : selectedGames();
+    const chosen = selectedGames();
     const ids = chosen.map(g => g.id);
     if (!chosen.length) return;
 
@@ -648,10 +813,6 @@ $("bSet").onclick = async () => {
       label: `${p.tag || "Port " + p.port} (${p.character})`,
       current: p.player_name || "",
     }));
-    if (view.mode === "review" && view.name) {       // prefill your own side with your player name
-      const mine = view.mine[chosen[0].id];
-      slots.forEach((p, i) => { if (p.port === mine && !sides[i].current) sides[i].current = view.name; });
-    }
     if (byTag) {                                     // hint: who this tag was assigned to before
       await Promise.all(sides.map(async s => {
         if (s.current) return;
@@ -685,7 +846,6 @@ $("ssave").onclick = async () => {
     const mode = document.querySelector("input[name=mode]:checked").value;
     if (mode === "new" && !$("label").value.trim()) return alert("Give the set a label.");
 
-    const snapshot = await get("/api/snapshot?ids=" + ids.join(","));   // so the change can be undone
     const assignments = [];
     for (const input of document.querySelectorAll("#sides input[data-i]")) {
       const name = input.value.trim();
@@ -695,21 +855,19 @@ $("ssave").onclick = async () => {
       assignments.push({ player_id: player.id, ...sides[+input.dataset.i].key });
     }
 
-    let createdSets = [];
     if (mode === "new") {
       const ev = await resolveEvent($("event").value, $("nu").value, $("date").value);
       const made = await api("/api/sets", {
         label: $("label").value.trim(), event: ev.event,
         played_on: ev.date, game_ids: ids, assignments,
       });
-      createdSets = [made.id];
       if (ev.url) await api("/api/sets/" + made.id, { event_url: ev.url, source: ev.source }, "PATCH");
     } else {
       await api(`/api/sets/${$("oset").value}/games`, { game_ids: ids, assignments });
     }
 
-    undoStack.push({ games: snapshot, delete_sets: createdSets });
     ids.forEach(id => selection.delete(selKey("game", id)));
+    folderPicks.clear();
     $("sd").close();
     render();
   } catch (err) {
@@ -769,6 +927,40 @@ $("esave").onclick = async () => {
   render();
 };
 
+// ---------- edit events and players ----------
+let eventOld = null;
+function openEventEdit(name, url) {
+  eventOld = name;
+  $("evn").value = name;
+  $("evu").value = url || "";
+  $("evd").showModal();
+}
+$("evcancel").onclick = () => $("evd").close();
+$("evsave").onclick = async () => {
+  const ev = await resolveEvent($("evn").value, $("evu").value, "");
+  const r = await fetch("/api/events", {
+    method: "PATCH", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ event: eventOld, new_name: ev.event, event_url: ev.url }),
+  });
+  if (!r.ok) return alert("Save failed");
+  if (view.event === eventOld && ev.event) view.event = ev.event;     // keep this folder open after a rename
+  $("evd").close();
+  render();
+};
+
+async function renamePlayer(id, current) {
+  const name = (prompt("Rename player", current) || "").trim();
+  if (!name || name === current) return;
+  const known = await get("/api/players");
+  const clash = known.find(p => p.name.toLowerCase() === name.toLowerCase() && p.id !== +id);
+  if (clash && !confirm(`A player named "${clash.name}" already exists. Merge ${current} into them?`)) return;
+  const r = await fetch("/api/players/" + id, {
+    method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }),
+  });
+  if (!r.ok) return alert("Rename failed");
+  render();
+}
+
 // ---------- SQL explorer ----------
 function sqlTable(r) {
   if (!r.columns.length) return "";
@@ -807,77 +999,6 @@ $("bShare").onclick = async () => {
   prompt("Link created and copied (valid for 30 days):", d.url);
 };
 
-// ---------- tournament zip import and review ----------
-$("zgo").onclick = async () => {
-  const file = $("zfile").files[0];
-  if (!file) return alert("Choose a .zip file first.");
-  $("zgo").disabled = true;
-  $("zst").textContent = " Importing, this can take a while";
-  try {
-    const body = new FormData();
-    body.append("file", file);
-    body.append("tags", $("ztags").value);
-    body.append("characters",
-      [...$("zchars").querySelectorAll("input:checked")].map(i => DB_NAMES[i.value] || i.value).join(","));
-    const r = await fetch("/api/import-zip", { method: "POST", body });
-    const text = await r.text();
-    let d = null;
-    try { d = JSON.parse(text); } catch {}
-    if (!r.ok || !d) {
-      $("zst").textContent = " Error: " + ((d && d.detail) || text.slice(0, 200) || r.status);
-      return;
-    }
-    $("zst").textContent = ` Scanned ${d.scanned}: ${d.added} added, ${d.duplicates} already here, ${d.failed} failed, ${d.games.length} game(s) to review`;
-    if (d.games.length) view = {
-      mode: "review", items: d.games, groups: d.groups,
-      mine: Object.fromEntries(d.games.map(x => [x.id, x.mine_port])),
-      name: $("zname").value.trim() || "Me", hideSorted: false,
-    };
-    render();
-  } catch (err) {
-    $("zst").textContent = " Error: " + err.message;
-  } finally { $("zgo").disabled = false; }
-};
-
-async function renderReview() {
-  ["searchPanel", "sqlPanel"].forEach(id => $(id).style.display = "none");
-  $("sqlOut").innerHTML = "";
-  $("pager").innerHTML = "";
-
-  const ids = view.items.map(i => i.id);
-  const list = ids.length ? await get("/api/games/by-ids?ids=" + ids.join(",")) : [];
-  const byId = Object.fromEntries(list.map(g => [g.id, g]));
-  const shown = view.items.filter(i => byId[i.id]);        // deleted games drop out
-  games = shown.map(i => byId[i.id]);
-  const todo = games.filter(g => !g.set_id).length;
-
-  $("crumbs").innerHTML = `Review imported games <span class="badge">${todo} of ${games.length} not in a set</span>`;
-  $("tools").innerHTML =
-    `<a class="link" data-rsel="1">Select all not in a set</a>
-     <a class="link" data-rhide>${view.hideSorted ? "Show" : "Hide"} games already in a set</a>
-     ${undoLink()} <a class="link" data-rv="done">Done</a>`;
-
-  let html = "", lastGroup = null;
-  for (const i of shown) {
-    const g = byId[i.id];
-    if (view.hideSorted && g.set_id) continue;
-    if (i.group !== lastGroup) {
-      lastGroup = i.group;
-      const grp = view.groups[i.group] || {};
-      html += `<tr><td colspan="5"><b>${esc(grp.label || "Games")}</b>
-        <span class="muted">${grp.count || ""} game(s) ${esc(grp.date || "")}</span>
-        <a class="link" data-rgrp="${i.group}" style="margin-left:.6rem">select group</a></td></tr>`;
-    }
-    const pick = `<input type="checkbox" class="pick" data-k="game" data-id="${g.id}" data-grp="${i.group}" data-sorted="${g.set_id ? 1 : 0}">`;
-    const name = g.set_id ? `<span style="opacity:.55">${formatGame(g)}</span>` : formatGame(g);
-    html += row(pick, name,
-      esc(g.stage) + (g.set_label ? " &middot; in set: " + esc(g.set_label) : ""),
-      (g.played_at || "").slice(0, 10),
-      `<a class="link" href="/api/games/${g.id}/download">Download</a>`);
-  }
-  $("list").innerHTML = html || `<tr><td colspan="5" class="muted">Nothing to show.</tr>`;
-  updateBar();
-}
 
 render();
 </script>
