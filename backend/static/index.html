@@ -5,12 +5,12 @@
 <style>
   :root {
     --bg: #ffffff; --surface: #f6f7f9; --fg: #1b1b1b; --muted: #6b7280;
-    --line: #d9dce1; --accent: #3b6fd4; --accent-fg: #ffffff;
+    --line: #d9dce1; --accent: #3b6fd4; --accent-fg: #ffffff; --good: #2f9e5b; --bad: #d4543b;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #131417; --surface: #1c1e22; --fg: #e8e8e8; --muted: #9aa0aa;
-      --line: #2e3138; --accent: #6b94ee; --accent-fg: #101114;
+      --line: #2e3138; --accent: #6b94ee; --accent-fg: #101114; --good: #4cc283; --bad: #ee7a62;
     }
   }
   * { box-sizing: border-box; }
@@ -39,6 +39,16 @@
   button:disabled { opacity: .45; cursor: default; }
 
   a.link { color: var(--accent); cursor: pointer; text-decoration: none; }
+  .color-picker { display: flex; flex-direction: column; gap: .3rem; font-size: .85rem; }
+  .color-picker:empty { display: none; }
+  .color-row { display: flex; align-items: center; gap: .35rem; flex-wrap: wrap; }
+  .color-row > span { min-width: 7rem; }
+  .color-chip { display: inline-flex; align-items: center; gap: .3rem; padding: .1rem .45rem; border: 1px solid #ccc;
+    border-radius: 999px; cursor: pointer; user-select: none; }
+  .color-chip input { display: none; }
+  .color-chip:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .swatch { width: .8rem; height: .8rem; border-radius: 50%; border: 1px solid rgba(0,0,0,.35); flex-shrink: 0; }
+  .upfail { margin-top: 6px; font-size: 13px; } .upfail summary { cursor: pointer; color: #c0392b; } .upfail ul { margin: 4px 0 0 18px; padding: 0; }
   a.link:hover { text-decoration: underline; }
 
   /* top navigation */
@@ -86,6 +96,20 @@
   .character-picker input[type=checkbox] { margin: 0; flex-shrink: 0; }
 
   /* page title and tool row */
+  /* My Hub: whose games you're browsing, and a searchable list of everyone else */
+  #who { margin-top: 1rem; }
+  #whoBar { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+  #whoBar .who-name { font-weight: 600; }
+  #whoPanel { margin-top: .5rem; max-width: 36rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: .6rem; }
+  #whoQ { width: 100%; box-sizing: border-box; }
+  #whoList { list-style: none; margin: .4rem 0 0; padding: 0; max-height: 20rem; overflow-y: auto; }
+  #whoList li { display: flex; align-items: center; gap: .5rem; padding: .4rem .55rem; border-radius: 6px; cursor: pointer; }
+  #whoList li:hover, #whoList li.on { background: var(--bg); }
+  #whoList li.cur .nm { font-weight: 600; }
+  #whoList li mark { background: none; color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+  #whoList li .n { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #whoList li.none { cursor: default; color: var(--muted); }
+  #whoCount { font-size: .8rem; margin-top: .35rem; }
   #crumbs { font-size: 1.1rem; margin: 1.2rem 0 .4rem; }
   #crumbs:empty { display: none; }
   #tools { display: flex; align-items: center; gap: .6rem; min-height: 2.2rem; margin-bottom: .5rem; }
@@ -121,17 +145,189 @@
   }
   dialog::backdrop { background: rgba(0, 0, 0, .5); }
   .side { border: 1px solid var(--line); border-radius: 8px; padding: .5rem .7rem; margin: .5rem 0; }
+
+  /* data tab: chart roles (validated: blue = won, red = lost, both modes) */
+  :root {
+    --win: #257de0; --loss: #ec4647; --mid: #efefef; --win-wash: rgba(37, 125, 224, .10);
+    --grid: #e7e7e7; --axis: #c2c2c2; --ink-2: #666666; --up: #006c10; --down: #c0392b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --win: #338ced; --loss: #eb6263; --mid: #383838; --win-wash: rgba(51, 140, 237, .12);
+      --grid: #2a2d33; --axis: #474747; --ink-2: #9aa0aa; --up: #53c556; --down: #ee7a62;
+    }
+  }
+  #dataPage h2 { font-size: 1.15rem; margin: 2rem 0 .4rem; }
+  button.on { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+  button.ghost { border-color: transparent; color: var(--muted); }
+  .dfilters { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .2rem 0 .6rem; }
+  .dfilters select { max-width: 14rem; }
+  .seg { display: inline-flex; }
+  .seg button { border-radius: 0; }
+  .seg button:first-child { border-radius: 6px 0 0 6px; }
+  .seg button:last-child { border-radius: 0 6px 6px 0; border-left: 0; }
+  .dnote { font-size: .88rem; margin: 0 0 .8rem; }
+  .dnote:empty { display: none; }
+
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .7rem; margin: .4rem 0 1.2rem; }
+  .kpi { padding: .75rem .9rem; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+  .kpi .lbl { font-size: .82rem; color: var(--muted); }
+  .kpi .val { font-size: 1.75rem; font-weight: 600; line-height: 1.25; }
+  .kpi .sub { font-size: .82rem; color: var(--muted); }
+  .kpi.hero .val { font-size: 2.6rem; }
+  .delta-up { color: var(--up); } .delta-down { color: var(--down); }
+
+  .dgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .9rem; transition: opacity .15s; }
+  .dgrid.loading, .kpis.loading { opacity: .5; }
+  .vcard { border: 1px solid var(--line); border-radius: 12px; padding: .85rem 1rem 1rem; min-width: 0; }
+  .vcard.wide { grid-column: 1 / -1; }
+  .vcard:empty { display: none; }
+  @media (max-width: 760px) { .dgrid { grid-template-columns: minmax(0, 1fr); } }
+  .vhead { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; margin-bottom: .2rem; }
+  .vsub { font-size: .83rem; color: var(--muted); margin-bottom: .75rem; }
+  .vhead .t { flex: 1; min-width: 0; }
+  .vhead h3 { margin: 0; font-size: 1rem; }
+  .vhead .s { font-size: .83rem; color: var(--muted); }
+  .vctl { display: flex; gap: .35rem; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+  .vctl select, .vctl button { font-size: .8rem; padding: .2rem .45rem; }
+  .vbody { position: relative; }
+  .vempty { color: var(--muted); font-size: .9rem; padding: 1.2rem 0; }
+  .vtable { font-size: .86rem; }
+  .vtable td, .vtable th { padding: .35rem .4rem; }
+  .vtable td.n, .vtable th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+  svg.viz { display: block; width: 100%; overflow: visible; }
+  svg.viz text { fill: var(--ink-2); font-size: 11px; font-variant-numeric: tabular-nums; }
+  svg.viz text.lab { fill: var(--fg); font-size: 12px; }
+  svg.viz .grid { stroke: var(--grid); stroke-width: 1; }
+  svg.viz .base { stroke: var(--axis); stroke-width: 1; }
+  svg.viz .ref { stroke: var(--ink-2); stroke-width: 1.5; stroke-dasharray: 6 4; }
+  svg.viz .line { fill: none; stroke: var(--win); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  svg.viz .area { fill: var(--win-wash); }
+  svg.viz .w { fill: var(--win); } svg.viz .l { fill: var(--loss); }
+  svg.viz .cross { stroke: var(--ink-2); stroke-width: 1; }
+  svg.viz .dot { stroke: var(--bg); stroke-width: 2; }
+  svg.viz [data-tip]:hover, svg.viz [data-tip]:focus { filter: brightness(1.12); outline: none; }
+
+  /* bar lists (matchups, stages, characters) */
+  .blist { display: grid; grid-template-columns: minmax(6rem, max-content) 1fr 3rem; gap: .35rem .6rem; align-items: center; font-size: .88rem; }
+  .blist .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .blist .nm small { color: var(--muted); margin-left: .3rem; font-variant-numeric: tabular-nums; }
+  .blist .v { text-align: right; font-variant-numeric: tabular-nums; }
+  .track { position: relative; height: 14px; }
+  .track .mid { position: absolute; left: 50%; top: -3px; bottom: -3px; border-left: 1px solid var(--axis); }
+  .track .b { position: absolute; top: 2px; height: 10px; }
+  .track .b.w { background: var(--win); border-radius: 0 4px 4px 0; }
+  .track .b.l { background: var(--loss); border-radius: 4px 0 0 4px; }
+  .track .b.u { background: var(--win); border-radius: 0 4px 4px 0; left: 0; }
+  .blist [data-tip] { cursor: default; }
+  .blist .row-hit:hover .b { filter: brightness(1.12); }
+  .blist .row-hit { display: contents; }
+  .vlegend { display: flex; gap: 1rem; font-size: .8rem; color: var(--muted); margin-top: .5rem; align-items: center; flex-wrap: wrap; }
+  .vlegend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: .35rem; vertical-align: -1px; }
+  .vlegend .scale { width: 120px; height: 10px; border-radius: 2px; display: inline-block; vertical-align: -1px; margin: 0 .4rem; }
+
+  /* heatmap */
+  .heat { display: grid; gap: 2px; font-size: .82rem; }
+  .heat .h { color: var(--muted); font-size: .76rem; text-align: center; align-self: end; padding-bottom: .2rem; line-height: 1.15; }
+  .heat .r { color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: .4rem; align-self: center; }
+  .heat .c { height: 30px; border-radius: 4px; }
+  .heat .c.none { background: transparent; border: 1px dashed var(--line); }
+  .heat .c[data-tip]:hover { outline: 2px solid var(--fg); outline-offset: -1px; }
+
+  /* opponents + recent sets */
+  .wl { display: flex; height: 8px; width: 100%; min-width: 60px; gap: 2px; }
+  .wl span { border-radius: 4px; }
+  .wl .w { background: var(--win); } .wl .l { background: var(--loss); }
+  .res { display: inline-flex; align-items: center; gap: .3rem; font-size: .8rem; color: var(--muted); }
+  .res i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .res.won i { background: var(--win); } .res.lost i { background: var(--loss); }
+  tr[data-fopp] { cursor: pointer; }
+
+  #vtip { position: fixed; z-index: 200; pointer-events: none; background: var(--bg); color: var(--fg);
+    border: 1px solid var(--line); border-radius: 8px; padding: .4rem .6rem; font-size: .82rem;
+    box-shadow: 0 6px 18px rgba(0,0,0,.18); max-width: 260px; }
+  #vtip b { display: block; font-size: .95rem; }
+  #vtip .k { display: inline-block; width: 12px; height: 2px; vertical-align: middle; margin-right: .35rem; }
+  #vtip div { color: var(--muted); }
+
+  /* predictor */
+  .scorebar { display: flex; align-items: center; gap: .6rem; margin: .25rem 0; }
+  .scorebar .name { width: 3rem; font-variant-numeric: tabular-nums; }
+  .scorebar .track2 { flex: 1; height: 10px; }
+  .scorebar .fill { height: 100%; background: var(--win); border-radius: 0 4px 4px 0; display: block; }
+  .scorebar .fill.loss { background: var(--loss); }
+  .good { color: var(--up); } .bad { color: var(--down); }
+
+  /* explorer */
+  #explorePanel { margin: .2rem 0 1rem; }
+  #explorePanel .exrow { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .45rem 0; }
+  #explorePanel select { max-width: 15rem; }
+  #explorePanel .exrow > label { font-size: .85rem; color: var(--muted); display: inline-flex; align-items: center; gap: .35rem; }
+  #explorePanel input[type=number] { width: 4.5rem; }
+  #exSummary { margin: .6rem 0 .2rem; font-size: .92rem; }
+  .exbar { display: inline-flex; vertical-align: middle; width: 80px; margin-right: .5rem; }
+  .wlcell { display: inline-flex; align-items: center; margin-right: .6rem; white-space: nowrap; }
+  .wlpct { display: inline-block; min-width: 2.6em; text-align: right; font-variant-numeric: tabular-nums; }
+
+  /* videos: coaching sessions and VODs */
+  .vchip { display: inline-block; margin: .15rem .3rem .15rem 0; padding: .05rem .5rem; border: 1px solid var(--line);
+    border-radius: 999px; background: var(--surface); color: var(--fg); cursor: pointer; font-size: .85rem;
+    font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .vchip:hover { border-color: var(--accent); color: var(--accent); }
+  tr.vsub td { border-top: 0; padding-top: 0; }
+  .vnotes { white-space: pre-wrap; margin: .3rem 0 0; font-size: .9rem; }
+  .kind { font-size: .75rem; padding: 0 .4rem; border-radius: 4px; background: var(--surface); border: 1px solid var(--line);
+    color: var(--muted); margin-left: .4rem; vertical-align: 1px; }
+  #vdlg { width: min(720px, 94vw); }
+  #vdlg textarea { flex: 1; min-height: 4rem; font: inherit; }
+  .vset { display: inline-flex; align-items: center; gap: .3rem; margin: .15rem .3rem .15rem 0; padding: .1rem .5rem;
+    border: 1px solid var(--line); border-radius: 6px; background: var(--surface); font-size: .85rem; }
+  .vset button, .vmark button.x { border: 0; background: none; padding: 0 .2rem; cursor: pointer; color: var(--muted); }
+  .vmark { display: grid; grid-template-columns: 6rem 1fr 1.3fr auto; gap: .4rem; margin: .3rem 0; align-items: center; }
+  .vmark select { min-width: 0; }
+  /* video player: big inside the page; floats in the corner when you leave the page or scroll past it */
+  #dock { margin: 0 0 1.2rem; }
+  #dock:empty, #dock:has(> #player[hidden]) { margin: 0; }
+  #player { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  #player iframe { display: block; width: 100%; aspect-ratio: 16 / 9; max-height: 72vh; border: 0; background: #000; }
+  .player-head { display: flex; align-items: center; gap: .4rem; padding: .5rem .6rem .5rem .9rem; }
+  #playerTitle { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  .player-head button { border: 0; background: none; cursor: pointer; padding: .15rem .45rem; color: var(--muted); font-size: .9rem; border-radius: 6px; }
+  .player-head button:hover { color: var(--fg); background: var(--bg); }
+  .player-head .x { font-size: 1.15rem; line-height: 1; }
+  #playerMarks { padding: .5rem .8rem .65rem; border-top: 1px solid var(--line); }
+  #playerMarks:empty { display: none; }
+  #player.float { position: fixed; right: 1rem; bottom: 4.5rem; width: 380px; z-index: 50; background: var(--bg);
+    box-shadow: 0 8px 28px rgba(0,0,0,.28); }
+  #player.float iframe { max-height: none; }
+  #player.float .player-head { padding: .25rem .35rem .25rem .7rem; font-size: .85rem; }
+  #player.float #playerTitle { font-weight: 500; }
+  #player.float #playerMarks, #player.float #pPop, #player:not(.float) #pDock { display: none; }
 </style>
 
 <h1>Slippi Replay Hub</h1>
 <nav id="topnav"></nav>
+<div id="dock">
+  <div id="player" hidden>
+    <div class="player-head">
+      <span id="playerTitle"></span>
+      <button id="pDock" title="Expand back into the page">&#x2922; Expand</button>
+      <button id="pPop" title="Keep watching in a small player while you browse">Pop out</button>
+      <button id="pClose" class="x" title="Close">&times;</button>
+    </div>
+    <iframe id="playerFrame" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>
+    <div id="playerMarks"></div>
+  </div>
+</div>
 
-<div class="panel">
+<div class="panel" id="uploadPanel">
   <input type="file" id="files" multiple accept=".slp,.zip">
   <button id="up">Upload</button>
+  <label class="muted"><input type="checkbox" id="skipEmpty" checked> Skip empty replays (games that recorded no data)</label>
   <span id="st" class="muted"></span>
   <div id="zipOpts" class="zip-options" style="display:none">
-  <span class="muted">Zip files keep only your sets (matched by tag or character), unless you tick "Import every set":</span>
+  <span class="muted">Zip files keep only your sets, unless you tick "Import every set". With a tag, only sets where someone has that exact tag count (characters and colors then narrow it down). With no tag, any set with your character in your colors counts:</span>
   <input type="text" id="ztags" placeholder="'KBK, MCK, etc.'">
   <details class="character-dropdown" id="charDropdown">
     <summary id="charSummary">Select your character(s)</summary>
@@ -165,16 +361,35 @@
     </div>
   </details>
 
+  <div id="zcolors" class="color-picker"></div>
   <label><input type="checkbox" id="zall"> Import every set (for other players' replays)</label>
   </div>
 </div>
 
-<div class="panel" id="sqlPanel" style="display:none">
-  <textarea id="sqlq" placeholder="SELECT g.id AS game_id, g.stage, p.character&#10;FROM games g JOIN game_players p ON p.game_id = g.id&#10;WHERE p.character = 'Falco'"></textarea>
-  <button id="sqlrun" class="primary">Run</button>
-  <span class="muted">Read-only. Include a game_id column to list the matching files below.</span>
+<div id="explorePanel" style="display:none">
+  <div class="exrow">
+    <label>Looking at <select id="exPersp"></select></label>
+    <label>Show <select id="exGroup"></select></label>
+    <label>Sort <select id="exSort"></select></label>
+    <button id="exReset" class="ghost">Reset</button>
+  </div>
+  <div class="exrow">
+    <select id="exOpp" aria-label="Opponent"></select>
+    <select id="exMine" aria-label="My character"></select>
+    <select id="exTheirs" aria-label="Opponent character"></select>
+    <select id="exStage" aria-label="Stage"></select>
+    <select id="exEvent" aria-label="Event"></select>
+    <select id="exResult" aria-label="Result"><option value="">Won or lost</option><option value="won">Won</option><option value="lost">Lost</option></select>
+    <select id="exInSet" aria-label="In a set"><option value="">In a set or not</option><option value="yes">In a set</option><option value="no">Not in a set</option></select>
+  </div>
+  <div class="exrow">
+    <label>From <input type="date" id="exFrom"></label>
+    <label>To <input type="date" id="exTo"></label>
+    <label>Length <input type="number" id="exMinM" min="0" step="0.5" placeholder="min"> to <input type="number" id="exMaxM" min="0" step="0.5" placeholder="max"> minutes</label>
+    <label><input type="checkbox" id="exVideo"> Has a video</label>
+  </div>
+  <div id="exSummary"></div>
 </div>
-<div id="sqlOut"></div>
 
 <div class="panel" id="searchPanel" style="display:none">
   <details class="character-dropdown" id="sCharDropdown">
@@ -191,15 +406,75 @@
   <label><input type="checkbox" id="unsorted"> No set yet</label>
 </div>
 
+<div id="who" style="display:none">
+  <div id="whoBar">
+    <span class="muted">Viewing</span> <span class="who-name" id="whoName">Your Games</span>
+    <a class="link" id="whoMe" style="display:none">Back to mine</a>
+    <button id="whoBtn" aria-expanded="false" aria-controls="whoPanel">Find a player</button>
+  </div>
+  <div id="whoPanel" hidden>
+    <input type="search" id="whoQ" placeholder="Search players by name" autocomplete="off" aria-controls="whoList">
+    <ul id="whoList" role="listbox" aria-label="Players"></ul>
+    <div id="whoCount" class="muted"></div>
+  </div>
+</div>
+
 <nav id="crumbs"></nav>
 <div id="tools"></div>
 
-<table>
+<table id="listTable">
   <thead><tr><th><th>Name<th>Details<th>Date<th></tr></thead>
   <tbody id="list"></tbody>
 </table>
 <div id="pager"></div>
 
+<div id="dataPage" style="display:none">
+  <div id="dEmpty" class="dnote" style="display:none">No games found for you yet. On My Hub, choose which player is you ("That's me"), and type your player name for your side when adding games to sets.</div>
+
+  <div class="dfilters" role="group" aria-label="Filters for every chart on this page">
+    <select id="fopp" aria-label="Opponent"></select>
+    <select id="fmine" aria-label="Your character"></select>
+    <select id="ftheirs" aria-label="Their character"></select>
+    <select id="fstage" aria-label="Stage"></select>
+    <select id="frange" aria-label="Time range">
+      <option value="">All time</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option>
+      <option value="182">Last 6 months</option><option value="365">Last 12 months</option>
+    </select>
+    <span class="seg" role="radiogroup" aria-label="Count by">
+      <button data-unit="games" class="on" role="radio" aria-checked="true">Games</button><button data-unit="sets" role="radio" aria-checked="false">Sets</button>
+    </span>
+    <button id="freset" class="ghost">Reset</button>
+  </div>
+  <div id="dNote" class="dnote muted"></div>
+
+  <div id="kpis" class="kpis"></div>
+
+  <div id="dgrid" class="dgrid">
+    <section class="vcard wide" id="cTrend"></section>
+    <section class="vcard wide" id="cMonths"></section>
+    <section class="vcard" id="cMatchups"></section>
+    <section class="vcard" id="cStages"></section>
+    <section class="vcard wide" id="cHeat"></section>
+    <section class="vcard" id="cMargins"></section>
+    <section class="vcard" id="cLengths"></section>
+    <section class="vcard wide" id="cOpponents"></section>
+    <section class="vcard" id="cRecent"></section>
+    <section class="vcard" id="cChars"></section>
+  </div>
+
+  <h2>Predictor</h2>
+  <div class="muted">Estimates your chance in each game and the likely score. Leave anything blank to ignore it.</div>
+  <div class="dfilters">
+    <select id="popp"></select>
+    <select id="pmine"></select>
+    <select id="ptheirs"></select>
+    <select id="pstage"></select>
+    <select id="pbest"><option value="3">Best of 3</option><option value="5">Best of 5</option></select>
+    <button id="pgo" class="primary">Predict</button>
+  </div>
+  <div id="prediction"></div>
+</div>
+<div id="vtip" role="tooltip" hidden></div>
 <div id="bar">
   <span id="cnt" class="muted"></span>
   <button id="bSet" class="primary">Add games to set</button>
@@ -253,6 +528,44 @@
   <div class="row end"><button id="ecancel">Cancel</button><button id="esave" class="primary">Save</button></div>
 </dialog>
 
+<dialog id="vdlg">
+  <h3 id="vhead">Add video</h3>
+  <div class="row">
+    <label>Type</label>
+    <label style="min-width:0;color:inherit"><input type="radio" name="vkind" value="coaching"> Coaching session</label>
+    <label style="min-width:0;color:inherit"><input type="radio" name="vkind" value="vod"> Set recording (VOD)</label>
+  </div>
+  <div class="row"><label>YouTube</label><input type="text" id="vurl" placeholder="Paste a YouTube link (unlisted is fine)"></div>
+  <div class="row"><label>Title</label><input type="text" id="vtitle" placeholder="Filled in from YouTube if left blank"></div>
+  <div class="row"><label>Date</label><input type="date" id="vdate"></div>
+  <div class="row" id="vcoachRow"><label>Coach</label><input type="text" id="vcoach" placeholder="Who coached you"></div>
+  <div class="row"><label>Notes</label><textarea id="vnotes" placeholder="What you went over, what to work on"></textarea></div>
+
+  <h4 style="margin:1rem 0 .2rem">Sets</h4>
+  <div class="muted" id="vsetsHelp"></div>
+  <div id="vsets"></div>
+  <div class="row">
+    <input type="text" id="vsetq" list="vsetlist" placeholder="Add a set: start typing its name or event" style="flex:1">
+    <datalist id="vsetlist"></datalist>
+  </div>
+  <details id="vnewset">
+    <summary class="link" style="cursor:pointer">The set isn't here (no replays)? Create it</summary>
+    <div class="row"><label>Label</label><input type="text" id="vnsl" placeholder="Me vs Opponent"></div>
+    <div class="row"><label>Event</label><input type="text" id="vnse"></div>
+    <div class="row"><label>Date</label><input type="date" id="vnsd"><button id="vnsgo">Create set</button></div>
+  </details>
+
+  <h4 style="margin:1rem 0 .2rem">Timestamps</h4>
+  <div class="muted">Point each one at a game, or at "a game with no replay" when you only have the video.</div>
+  <div id="vmarks"></div>
+  <div class="row">
+    <button id="vaddmark">Add timestamp</button>
+    <button id="vpergame">One per game in these sets</button>
+  </div>
+  <div class="row end"><button id="vcancel">Cancel</button><button id="vsave" class="primary">Save</button></div>
+</dialog>
+
+
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c =>
@@ -275,10 +588,10 @@ let pending = 0;
 const PIPELINE_PAGE = 20;                          // likely sets shown per page on the To review tab
 
 // ---------- top navigation ----------
-const NAV = { home: "My Hub", players: "Players", pipeline: "To review", all: "All games", sql: "SQL explorer", shares: "Shared links" };
-const TAB_OF = { library: "home", players: "players", pipeline: "pipeline", search: "all", sql: "sql", shares: "shares" };
+const NAV = { home: "My Hub", pipeline: "To review", coaching: "Coaching", vods: "VODs", all: "All games", explore: "Explorer", shares: "Shared links", data: "Data" };
+const TAB_OF = { library: "home", pipeline: "pipeline", search: "all", explore: "explore", shares: "shares", data: "data" };
 function renderNav() {
-  const on = view.mode === "library" && view.player_id ? "players" : TAB_OF[view.mode];
+  const on = view.mode === "videos" ? (view.kind === "coaching" ? "coaching" : "vods") : TAB_OF[view.mode];
   $("topnav").innerHTML = Object.entries(NAV).map(([k, label]) =>
     `<a class="link${k === on ? " active" : ""}" data-nav="${k}">${label}${k === "pipeline" && pending ? `<span class="badge">${pending}</span>` : ""}</a>`).join("");
 }
@@ -290,6 +603,7 @@ async function refreshPending() {                  // the number of games waitin
 
 
 // ---------- character pickers ----------
+const DB_NAMES = { "Mr. Game & Watch": "Game And Watch", "Dr. Mario": "Dr Mario", "Ice Climbers": "Ice Climbers,Popo,Nana" };
 function renderPickerSummary(summary, picker, emptyText) {
   const chosen = [...picker.querySelectorAll("input:checked")];
   summary.innerHTML = "";
@@ -314,6 +628,66 @@ const updateSearchSummary = () => renderPickerSummary($("sCharSummary"), $("scha
 
 $("zchars").addEventListener("change", updateCharacterSummary);
 updateCharacterSummary();
+
+// ---------- character colors (costumes) ----------
+// Costume names in the game's own order: a replay stores the index into this list.
+const COSTUMES = {
+  "Captain Falcon": ["Default", "Black", "Red", "White", "Green", "Blue"],
+  "Donkey Kong": ["Default", "Black", "Red", "Blue", "Green"],
+  "Fox": ["Default", "Red", "Blue", "Green"],
+  "Mr. Game & Watch": ["Default", "Red", "Blue", "Green"],
+  "Kirby": ["Default", "Yellow", "Blue", "Red", "Green", "White"],
+  "Bowser": ["Default", "Red", "Blue", "Black"],
+  "Link": ["Default", "Red", "Blue", "Black", "White"],
+  "Luigi": ["Default", "White", "Blue", "Red"],
+  "Mario": ["Default", "Yellow", "Black", "Blue", "Green"],
+  "Marth": ["Default", "Red", "Green", "Black", "White"],
+  "Mewtwo": ["Default", "Red", "Blue", "Green"],
+  "Ness": ["Default", "Yellow", "Blue", "Green"],
+  "Peach": ["Default", "Daisy", "White", "Blue", "Green"],
+  "Pikachu": ["Default", "Red", "Party Hat", "Cowboy Hat"],
+  "Ice Climbers": ["Default", "Green", "Orange", "Red"],
+  "Jigglypuff": ["Default", "Red", "Blue", "Headband", "Crown"],
+  "Samus": ["Default", "Pink", "Black", "Green", "Purple"],
+  "Yoshi": ["Default", "Red", "Blue", "Yellow", "Pink", "Cyan"],
+  "Zelda": ["Default", "Red", "Blue", "Green", "White"],
+  "Sheik": ["Default", "Red", "Blue", "Green", "White"],
+  "Falco": ["Default", "Red", "Blue", "Green"],
+  "Young Link": ["Default", "Red", "Blue", "White", "Black"],
+  "Dr. Mario": ["Default", "Red", "Blue", "Green", "Black"],
+  "Roy": ["Default", "Red", "Blue", "Green", "Yellow"],
+  "Pichu": ["Default", "Red", "Blue", "Green"],
+  "Ganondorf": ["Default", "Red", "Blue", "Green", "Purple"],
+};
+const SWATCH = { Red: "#d63031", Blue: "#2d6cdf", Green: "#2e9e44", Black: "#222", White: "#fff", Yellow: "#f1c40f",
+  Pink: "#f06fa8", Purple: "#8e44ad", Orange: "#f39c12", Cyan: "#22c1c3", Daisy: "#f5a623" };
+
+function renderColorPicker() {
+  const box = $("zcolors");
+  const kept = new Set([...box.querySelectorAll("input:checked")].map(i => i.value));
+  const chosen = [...$("zchars").querySelectorAll("input:checked")].map(i => i.value);
+  box.innerHTML = chosen.length
+    ? `<span class="muted">Only your colors (leave a character blank for any color):</span>` +
+      chosen.map(ch => `<div class="color-row"><span>${esc(ch)}</span>` +
+        (COSTUMES[ch] || []).map((c, i) => {
+          const v = `${ch}|${i}`;
+          const sw = SWATCH[c] ? `<span class="swatch" style="background:${SWATCH[c]}"></span>` : "";
+          return `<label class="color-chip"><input type="checkbox" value="${esc(v)}"${kept.has(v) ? " checked" : ""}>${sw}${esc(c)}</label>`;
+        }).join("") + `</div>`).join("")
+    : "";
+}
+$("zchars").addEventListener("change", renderColorPicker);
+renderColorPicker();
+
+function chosenCostumes() {                          // -> {"Falco": [1, 2], ...} keyed by stored character name
+  const out = {};
+  for (const input of $("zcolors").querySelectorAll("input:checked")) {
+    const [ui, i] = input.value.split("|");
+    if (!$("zchars").querySelector(`input[value="${CSS.escape(ui)}"]:checked`)) continue;
+    for (const name of (DB_NAMES[ui] || ui).split(",")) (out[name] ||= []).push(+i);
+  }
+  return out;
+}
 
 // ---------- rendering helpers ----------
 const eventLink = (name, url) => {
@@ -388,9 +762,260 @@ async function resolveEvent(eventText, linkText, dateText) {
   return out;
 }
 
+// ---------- videos: coaching sessions and VODs ----------
+const videosById = new Map();                      // every video drawn on the current page, for Edit/Delete
+
+const fmtT = secs => {                             // 754 -> "12:34", 3723 -> "1:02:03"
+  const h = Math.floor(secs / 3600), m = Math.floor(secs / 60) % 60, s = secs % 60;
+  return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(s).padStart(2, "0");
+};
+const playChip = (v, secs, label) =>
+  `<a class="vchip" data-play="${esc(v.youtube_id)}" data-t="${secs}" data-vtitle="${esc(v.title)}" data-vid="${v.id || ""}" ` +
+  `title="Play ${esc(v.title)} from ${fmtT(secs)}">&#9654; ${fmtT(secs)}${label ? " " + esc(label) : ""}</a>`;
+
+function videoRows(v) {
+  const setLinks = v.sets.map(s =>
+    `<a class="link" data-s="${s.id}" data-label="${esc(s.label)}">${esc(s.label)}</a>`).join(", ");
+  const details = [v.coach ? "with " + esc(v.coach) : "", setLinks].filter(Boolean).join(" &middot; ");
+  const main = row("", `<b>${esc(v.title)}</b><span class="kind">${v.kind === "coaching" ? "coaching" : "VOD"}</span>`,
+    details, v.session_date || "",
+    playChip(v, 0).replace("&#9654; 0:00", "&#9654; Watch") +
+    `<a class="link" data-vedit="${v.id}">Edit</a><a class="link" data-vdel="${v.id}">Delete</a>`);
+  const marks = v.marks.map(m => playChip(v, m.seconds, m.label)).join("");
+  const notes = v.notes ? `<div class="vnotes muted">${esc(v.notes)}</div>` : "";
+  return main + (marks || notes ? `<tr class="vsub"><td><td colspan="4">${marks}${notes}</tr>` : "");
+}
+
+// ---------- video player ----------
+// Plays big inside the page you started it on. Leaving that page or "Pop out" floats it in the corner;
+// scrolling past it floats it too and scrolling back docks it again. The iframe never moves in the DOM
+// (that would reload it), only its styling changes, so the video keeps playing.
+const player = { state: "hidden", viewKey: null, yt: null };   // state: hidden | docked | scroll | float
+const viewKey = v => JSON.stringify([v.mode, v.id, v.kind, v.player_id, v.char, v.opp, v.event, v.params]);
+
+function setPlayer(state) {
+  const el = $("player"), dock = $("dock");
+  if (state === "scroll") dock.style.height = dock.offsetHeight + "px";   // keep its space while it floats
+  else dock.style.height = "";
+  player.state = state;
+  el.hidden = state === "hidden";
+  el.classList.toggle("float", state === "scroll" || state === "float");
+}
+
+async function playVideo(youtubeId, secs, title, videoId) {
+  const frame = $("playerFrame");
+  if (player.yt === youtubeId && player.state !== "hidden") {   // same video: just jump
+    const cmd = (func, args = []) =>
+      frame.contentWindow.postMessage(JSON.stringify({ event: "command", func, args }), "*");
+    cmd("seekTo", [secs, true]);
+    cmd("playVideo");
+  } else {
+    frame.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(youtubeId)}` +
+      `?autoplay=1&start=${secs}&enablejsapi=1&rel=0&playsinline=1&origin=${encodeURIComponent(location.origin)}`;
+    player.yt = youtubeId;
+  }
+  $("playerTitle").textContent = title;
+  if (player.state !== "docked" || player.viewKey !== viewKey(view)) {
+    player.viewKey = viewKey(view);
+    setPlayer("docked");
+  }
+  const top = $("dock").getBoundingClientRect().top;
+  if (top < 0 || top > innerHeight * .4) $("dock").scrollIntoView({ behavior: "smooth", block: "start" });
+
+  // under the big player: every timestamp of this video, to jump around
+  let v = videoId && videosById.get(+videoId);
+  if (videoId && !v) v = (await get("/api/videos")).find(x => x.id === +videoId);
+  if (v) videosById.set(v.id, v);
+  $("playerMarks").innerHTML = v && v.marks.length
+    ? v.marks.map(m => playChip(v, m.seconds, m.label)).join("") +
+      (v.notes ? `<div class="vnotes muted">${esc(v.notes)}</div>` : "")
+    : "";
+}
+
+function playerFollowView() {                      // called on every render: leaving the page floats the player
+  if ((player.state === "docked" || player.state === "scroll") && player.viewKey !== viewKey(view)) setPlayer("float");
+}
+new IntersectionObserver(([e]) => {
+  if (player.state === "docked" && !e.isIntersecting) setPlayer("scroll");
+  else if (player.state === "scroll" && e.isIntersecting) setPlayer("docked");
+}).observe($("dock"));
+
+$("pPop").onclick = () => setPlayer("float");
+$("pDock").onclick = () => {
+  player.viewKey = viewKey(view);
+  setPlayer("docked");
+  $("dock").scrollIntoView({ behavior: "smooth", block: "start" });
+};
+$("pClose").onclick = () => {
+  setPlayer("hidden");
+  $("playerFrame").src = "about:blank";
+  player.yt = null;
+  $("playerMarks").innerHTML = "";
+};
+
+// ---------- add / edit video dialog ----------
+let vEditId = null, vSets = [], allSets = [];
+const setGames = new Map();                         // set id -> its games, for the timestamp pickers
+
+async function gamesOf(setId) {
+  if (!setGames.has(setId)) setGames.set(setId, await get("/api/games?set_id=" + setId));
+  return setGames.get(setId);
+}
+const setText = s => [s.label, s.event, (s.played_on || "").slice(0, 10)].filter(Boolean).join(" · ") + ` #${s.id}`;
+
+async function openVideo(kind, v, presetSet) {
+  vEditId = v ? v.id : null;
+  setGames.clear();
+  allSets = await get("/api/sets");
+  $("vsetlist").innerHTML = allSets.map(s => `<option value="${esc(setText(s))}">`).join("");
+  kind = v ? v.kind : kind;
+  document.querySelectorAll("input[name=vkind]").forEach(r => r.checked = r.value === kind);
+  $("vhead").textContent = (v ? "Edit " : "Add ") + (kind === "coaching" ? "coaching session" : "VOD");
+  $("vurl").value = v ? "https://youtu.be/" + v.youtube_id : "";
+  $("vtitle").value = v ? v.title : "";
+  $("vdate").value = v ? v.session_date || "" : (kind === "coaching" ? new Date().toISOString().slice(0, 10) : "");
+  $("vcoach").value = v ? v.coach || "" : "";
+  $("vnotes").value = v ? v.notes || "" : "";
+  $("vsetq").value = "";
+  $("vnewset").open = false;
+  vSets = v ? v.sets.map(s => allSets.find(a => a.id === s.id) || s)
+    : presetSet ? allSets.filter(s => s.id === presetSet) : [];
+  await Promise.all(vSets.map(s => gamesOf(s.id)));
+  $("vmarks").innerHTML = "";
+  (v ? v.marks : []).forEach(m => addMarkRow(fmtT(m.seconds), m.label || "",
+    m.game_id ? "g:" + m.game_id : m.set_id ? "s:" + m.set_id : ""));
+  drawVideoSets();
+  kindChanged();
+  $("vdlg").showModal();
+}
+
+function kindChanged() {
+  const coaching = document.querySelector("input[name=vkind]:checked")?.value === "coaching";
+  $("vcoachRow").style.display = coaching ? "" : "none";
+  $("vsetsHelp").textContent = coaching
+    ? "The sets you went over in this session."
+    : "The set (or sets) this recording shows.";
+}
+document.querySelectorAll("input[name=vkind]").forEach(r => r.onchange = kindChanged);
+
+function drawVideoSets() {
+  $("vsets").innerHTML = vSets.map(s =>
+    `<span class="vset">${esc(s.label)}${s.event ? ` <span class="muted">${esc(s.event)}</span>` : ""}` +
+    `<span class="muted">${s.games ? s.games + " games" : "no replays"}</span>` +
+    `<button data-vrmset="${s.id}" title="Remove">&times;</button></span>`).join("") ||
+    `<span class="muted">No sets linked yet.</span>`;
+  document.querySelectorAll("#vmarks .vm-g").forEach(sel => fillMarkOptions(sel, sel.value));
+}
+
+function markOptions() {                            // "what is this timestamp" choices for the linked sets
+  let html = `<option value="">Just a moment (not a game)</option>`;
+  for (const s of vSets) {
+    const gs = setGames.get(s.id) || [];
+    html += `<optgroup label="${esc(s.label)}">` +
+      gs.map((g, i) => `<option value="g:${g.id}">Game ${i + 1}: ${esc(g.stage || "")} &middot; ${esc(
+        g.players.map(p => p.player_name || p.tag || p.character).join(" vs "))}</option>`).join("") +
+      `<option value="s:${s.id}">A game with no replay (video only)</option></optgroup>`;
+  }
+  return html;
+}
+function fillMarkOptions(sel, value) {
+  sel.innerHTML = markOptions();
+  if (value && ![...sel.options].some(o => o.value === value))   // a game outside the linked sets
+    sel.insertAdjacentHTML("beforeend", `<option value="${esc(value)}">${value.startsWith("g:") ? "Game #" + esc(value.slice(2)) : "Set #" + esc(value.slice(2))}</option>`);
+  sel.value = value || "";
+}
+function addMarkRow(time = "", label = "", link = "") {
+  const div = document.createElement("div");
+  div.className = "vmark";
+  div.innerHTML = `<input type="text" class="vm-t" placeholder="12:34" value="${esc(time)}">` +
+    `<input type="text" class="vm-l" placeholder="Label: Game 1, edgeguards, ..." value="${esc(label)}">` +
+    `<select class="vm-g"></select><button class="x" title="Remove">&times;</button>`;
+  div.querySelector(".x").onclick = () => div.remove();
+  $("vmarks").appendChild(div);
+  fillMarkOptions(div.querySelector(".vm-g"), link);
+}
+
+$("vsetq").onchange = async () => {
+  const m = /#(\d+)$/.exec($("vsetq").value.trim());
+  const s = m && allSets.find(x => x.id === +m[1]);
+  if (!s) return;
+  $("vsetq").value = "";
+  if (vSets.some(x => x.id === s.id)) return;
+  vSets.push(s);
+  await gamesOf(s.id);
+  drawVideoSets();
+};
+$("vsets").addEventListener("click", e => {
+  const id = +e.target.dataset.vrmset;
+  if (!id) return;
+  vSets = vSets.filter(s => s.id !== id);
+  drawVideoSets();
+});
+$("vnsgo").onclick = async () => {
+  const label = $("vnsl").value.trim();
+  if (!label) return alert("Give the set a label, like \"Me vs Opponent\".");
+  const r = await api("/api/sets", { label, event: $("vnse").value.trim() || null,
+    played_on: $("vnsd").value || null, game_ids: [], assignments: [] });
+  if (!r.id) return alert("Couldn't create the set.");
+  const s = { id: r.id, label, event: $("vnse").value.trim() || null, played_on: $("vnsd").value || null, games: 0 };
+  allSets.unshift(s);
+  vSets.push(s);
+  setGames.set(s.id, []);
+  $("vnsl").value = $("vnse").value = $("vnsd").value = "";
+  $("vnewset").open = false;
+  drawVideoSets();
+};
+$("vurl").onchange = async () => {                  // fill the title (and a start time) from the link
+  const url = $("vurl").value.trim();
+  if (!url) return;
+  const r = await fetch("/api/videos/lookup?url=" + encodeURIComponent(url));
+  const d = await r.json();
+  if (!r.ok) return alert(d.detail || "That doesn't look like a YouTube link.");
+  if (d.title && !$("vtitle").value.trim()) $("vtitle").value = d.title;
+};
+$("vaddmark").onclick = () => addMarkRow();
+$("vpergame").onclick = () => {
+  if (!vSets.length) return alert("Link a set first.");
+  const linked = new Set([...document.querySelectorAll("#vmarks .vm-g")].map(s => s.value));
+  for (const s of vSets) {
+    const gs = setGames.get(s.id) || [];
+    if (gs.length) gs.forEach((g, i) => { if (!linked.has("g:" + g.id)) addMarkRow("", `Game ${i + 1}`, "g:" + g.id); });
+    else addMarkRow("", "Game 1", "s:" + s.id);
+  }
+};
+$("vcancel").onclick = () => $("vdlg").close();
+$("vsave").onclick = async () => {
+  const marks = [];
+  for (const div of document.querySelectorAll("#vmarks .vmark")) {
+    let t = div.querySelector(".vm-t").value.trim();
+    if (!t) continue;
+    t = (/[?&]t=(\w+)/.exec(t) || [, t])[1];       // a pasted "youtu.be/...?t=754" link works too
+    const link = div.querySelector(".vm-g").value;
+    marks.push({ time: t, label: div.querySelector(".vm-l").value.trim() || null,
+      game_id: link.startsWith("g:") ? +link.slice(2) : null,
+      set_id: link.startsWith("s:") ? +link.slice(2) : null });
+  }
+  const body = {
+    kind: document.querySelector("input[name=vkind]:checked").value,
+    url: $("vurl").value.trim(), title: $("vtitle").value.trim() || null,
+    session_date: $("vdate").value || null, coach: $("vcoach").value.trim() || null,
+    notes: $("vnotes").value.trim() || null, set_ids: vSets.map(s => s.id), marks,
+  };
+  if (!body.url) return alert("Paste the YouTube link first.");
+  const r = await fetch("/api/videos" + (vEditId ? "/" + vEditId : ""), {
+    method: vEditId ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) return alert("Save failed: " + (typeof d.detail === "string" ? d.detail : "check the fields"));
+  $("vdlg").close();
+  render();
+};
+
 // ---------- main render ----------
 async function render() {
   renderNav();
+  hideTip();
+  playerFollowView();
   const seq = ++renderSeq;
   let crumbs = "", tools = "", html = "", pagerHtml = "", list = [];
   const heads = {}, groupOf = {};                  // To review tab: section header above a game, and each game's section
@@ -400,8 +1025,18 @@ async function render() {
     crumbs = esc(info.label || view.label);
     if (info.event) crumbs += ` <span class="muted">&middot; ${eventLink(info.event, info.event_url)}</span>`;
     list = await get("/api/games?set_id=" + view.id);
+    const vids = await get("/api/videos?set_id=" + view.id);
+    vids.forEach(v => videosById.set(v.id, v));
+    html += vids.map(v => videoRows(v)).join("");
+    // timestamps on a VOD that stand in for a game with no .slp
+    const only = vids.filter(v => v.kind === "vod")
+      .flatMap(v => v.marks.filter(m => m.set_id === view.id && !m.game_id).map(m => ({ v, m })));
+    html += only.map(({ v, m }) => row("",
+      `${esc(m.label || "Game")} <span class="kind">video only</span>`,
+      `no replay &middot; ${esc(v.title)}`, v.session_date || "", playChip(v, m.seconds))).join("");
     tools = `<a class="link" data-back>Back</a>
              <button data-eset="${esc(JSON.stringify(info))}">Edit set</button>
+             <button data-vadd="vod" data-vset="${view.id}">Add video</button>
              <a class="link" href="/api/sets/${view.id}/download">Download set</a>`;
 
   } else if (view.mode === "library") {
@@ -412,12 +1047,16 @@ async function render() {
     // Browsing another player's games: their id and name are carried through every link below.
     const who = view.player_id ? { player_id: view.player_id, name: view.name } : {};
     const here = [view.char && "vs " + view.char, view.opp && "vs " + view.opp, view.event].filter(Boolean);
-    crumbs = [view.player_id && view.name, ...here].filter(Boolean).map(esc).join(" / ");
+    crumbs = here.map(esc).join(" / ");                // whose hub this is shows in the "Viewing" line above
     if (here.length) {
       const up = view.event ? { char: view.char, opp: view.opp } : view.opp ? { char: view.char } : {};
       tools = `<a class="link" data-lib="${esc(JSON.stringify({ ...who, ...up }))}">Back</a>`;
       if (view.event && view.event !== "No event")
         tools += ` <a class="link" data-eevt="${esc(view.event)}" data-url="${esc((d.sets[0] && d.sets[0].event_url) || "")}">Edit event</a>`;
+    }
+    if (view.player_id && !here.length && d.items.length) {
+      tools += `<label class="muted" style="display:flex;align-items:center;gap:.35rem">${folderCheckbox({ player_id: view.player_id })} Select all of ${esc(view.name)}'s games</label>
+        <a class="link" data-rplayer="${view.player_id}" data-name="${esc(view.name)}">Rename</a>`;
     }
     if (!view.player_id && !d.has_me) {
       const known = await get("/api/players");
@@ -433,8 +1072,8 @@ async function render() {
         : { ...who, char: view.char, opp: view.opp, event: i.name };
       const label = d.level === "events" ? esc(i.name) : "vs " + esc(i.name);
       return row(folderCheckbox(next), `<a class="link" data-lib="${esc(JSON.stringify(next))}">${label}</a>`,
-        `${i.count} game${i.count === 1 ? "" : "s"}`, (i.last || "").slice(0, 10),
-        (d.level === "events" && i.url && /^https?:/.test(i.url)
+        `${i.count} game${i.count === 1 ? "" : "s"}${i.wins + i.losses ? ` &middot; ${i.wins}–${i.losses}` : ""}`, (i.last || "").slice(0, 10),
+        wlCell(i.wins, i.losses, i.name) + (d.level === "events" && i.url && /^https?:/.test(i.url)
           ? `<a class="link" href="${esc(i.url)}" target="_blank" rel="noopener">Event page</a>` : "") +
         (d.level === "events" && i.name !== "No event"
           ? `<a class="link" data-eevt="${esc(i.name)}" data-url="${esc(i.url || "")}">Edit</a>` : "") +
@@ -443,11 +1082,23 @@ async function render() {
     }).join("");
     html += d.sets.map(s => row(checkbox("set", s.id),
       `<a class="link" data-s="${s.id}" data-label="${esc(s.label)}">${esc(s.label)}</a>`,
-      `${s.games} game${s.games === 1 ? "" : "s"}${s.event ? " &middot; " + eventLink(s.event, s.event_url) : ""}`,
+      `${s.games} game${s.games === 1 ? "" : "s"}${s.wins + s.losses ? ` &middot; ${s.wins}–${s.losses}` : ""}${s.event ? " &middot; " + eventLink(s.event, s.event_url) : ""}`,
       (s.played_on || "").slice(0, 10),
+      wlCell(s.wins, s.losses, s.label) +
       `<a class="link" href="/api/sets/${s.id}/download" title="Download as zip">Download</a>` +
       `<a class="link" data-eset="${esc(JSON.stringify(s))}">Edit</a>`)).join("");
     list = d.games;                                  // games that aren't in a set yet
+
+  } else if (view.mode === "videos") {
+    const coaching = view.kind === "coaching";
+    const vids = await get("/api/videos?kind=" + view.kind);
+    vids.forEach(v => videosById.set(v.id, v));
+    crumbs = (coaching ? "Coaching sessions" : "Set recordings (VODs)") +
+      ` <span class="badge">${vids.length}</span>`;
+    tools = `<button class="primary" data-vadd="${view.kind}">${coaching ? "Add coaching session" : "Add VOD"}</button>`;
+    html += vids.map(v => videoRows(v)).join("") || `<tr><td colspan="5" class="muted">${coaching
+      ? "No coaching sessions yet. Add one with its YouTube link, the date, and the sets you went over."
+      : "No VODs yet. Add a YouTube recording of a set and timestamp each game, even games with no replay."}</tr>`;
 
   } else if (view.mode === "pipeline") {
     const page = view.page || 1;
@@ -455,7 +1106,8 @@ async function render() {
     const pages = Math.max(1, Math.ceil(p.total_groups / PIPELINE_PAGE));
     if (!p.groups.length && page > 1) { view.page = pages; return render(); }
     crumbs = p.total_games
-      ? `${p.total_games} game${p.total_games === 1 ? "" : "s"} to review <span class="badge">${p.total_groups} likely set${p.total_groups === 1 ? "" : "s"}</span>`
+      ? `${p.total_games} game${p.total_games === 1 ? "" : "s"} to review <span class="badge">${p.total_groups} likely set${p.total_groups === 1 ? "" : "s"}</span>` +
+        ` <a class="link" data-rclear="${p.total_games}" style="margin-left:.6rem;color:#c0392b">Delete all</a>`
       : "Nothing to review. Games you upload that aren't in a set yet will show up here.";
     p.groups.forEach((gr, i) => {
       gr.games.forEach(g => { list.push(g); groupOf[g.id] = i; });
@@ -467,22 +1119,33 @@ async function render() {
     });
     pagerHtml = pagerMarkup(page, PIPELINE_PAGE, p.total_groups, " sets");
 
-  } else if (view.mode === "players") {
-    const known = (await get("/api/players")).filter(p => p.games).sort((a, b) => b.games - a.games);
-    html += known.map(p => row(folderCheckbox({ player_id: p.id }),
-      `<a class="link" data-lib="${esc(JSON.stringify({ player_id: p.id, name: p.name }))}">${esc(p.name)}</a>` +
-        (p.is_me ? `<span class="badge">you</span>` : ""),
-      `${p.games} game${p.games === 1 ? "" : "s"}`, "",
-      `<a class="link" data-rplayer="${p.id}" data-name="${esc(p.name)}">Rename</a>`)).join("");
-
-  } else if (view.mode === "sql") {
-    list = view.result ? view.result.games : [];
+  } else if (view.mode === "explore") {
+    await exEnsureOptions();
+    const d = await api("/api/explore", exBody());
+    const persp = $("exPersp").value !== "any";
+    $("exSummary").textContent = exSummary(d.summary, persp);
+    if (d.mode === "games") {
+      list = d.games;
+      pagerHtml = pagerMarkup(d.page, d.per_page, d.total, " games");
+    } else {
+      html += d.groups.map(g => row("",
+        g.set_id ? `<a class="link" data-s="${g.set_id}" data-label="${esc(g.label)}">${esc(g.label)}</a>`
+          : `<a class="link" data-exdrill="${esc(JSON.stringify(g.drill))}" title="Show these games">${esc(g.label)}</a>`,
+        [plural(g.games, "game"), persp && g.wins + g.losses ? `${g.wins}–${g.losses}` : "", g.avg_seconds ? "avg " + fmtT(Math.round(g.avg_seconds)) : ""].filter(Boolean).join(" &middot; "),
+        g.last || "",
+        persp ? wlCell(g.wins, g.losses, g.label) : "") +
+        (g.player_id ? `<a class="link" data-rplayer="${g.player_id}" data-name="${esc(g.label)}">Rename</a>` : "")).join("")
+        || `<tr><td colspan="5" class="muted">Nothing matches these filters.</tr>`;
+    }
 
   } else if (view.mode === "shares") {
     html += (await get("/api/shares")).map(s => row("", esc(s.title),
       `<a class="link" href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.url)}</a>`,
       (s.created_at || "").slice(0, 10),
       `<a class="link" data-copy="${esc(s.url)}">Copy</a><a class="link" data-revoke="${s.id}">Revoke</a>`)).join("");
+
+  } else if (view.mode === "data") {
+    // drawn by showData() below
 
   } else {                                          // search
     const page = view.page || 1;
@@ -493,13 +1156,20 @@ async function render() {
     pagerHtml = pagerMarkup(page, PAGE_SIZE, res.total, "");
   }
 
+  const vmap = list.length ? await api("/api/videos/for-games", { ids: list.map(g => g.id) }).catch(() => ({})) : {};
   html += list.map(g => (heads[g.id] || "") + row(checkbox("game", g.id, groupOf[g.id]), formatGame(g),
     esc(g.stage) + (g.set_label ? " &middot; " + (g.set_id ? `<a class="link" data-s="${g.set_id}" data-label="${esc(g.set_label)}">${esc(g.set_label)}</a>` : esc(g.set_label)) : ""),
     (g.played_at || "").slice(0, 10),
+    (vmap[g.id] || []).map(x => playChip({ id: x.video_id, youtube_id: x.youtube_id, title: x.title }, x.seconds)).join("") +
     `<a class="link" href="/api/games/${g.id}/download" title="Download the .slp file">Download</a>`)).join("");
 
   if (seq !== renderSeq) return;                    // a newer render already replaced this one
   games = list;
+  const dataMode = view.mode === "data";           // the Data tab replaces the table, pager and upload panel
+  $("dataPage").style.display = dataMode ? "" : "none";
+  for (const id of ["uploadPanel", "listTable", "pager", "crumbs", "tools"]) $(id).style.display = dataMode ? "none" : "";
+  // the uploader only belongs on My Hub and All games
+  $("uploadPanel").style.display = (view.mode === "library" && !view.player_id) || view.mode === "search" ? "" : "none";
   $("crumbs").innerHTML = crumbs;
   $("tools").innerHTML = tools;
   $("pager").innerHTML = pagerHtml;
@@ -508,14 +1178,13 @@ async function render() {
   $("searchPanel").style.display = searching ? "" : "none";
   if (!searching) resetSearchPanel();
 
-  const sqlMode = view.mode === "sql";
-  $("sqlPanel").style.display = sqlMode ? "" : "none";
-  $("sqlOut").innerHTML = sqlMode && view.result ? sqlTable(view.result) : "";
-  if (!sqlMode) $("sqlq").value = "";
+  $("explorePanel").style.display = view.mode === "explore" ? "" : "none";
+  renderWho();
 
   $("list").innerHTML = html || `<tr><td colspan="5" class="muted">Nothing here yet.</tr>`;
   updateBar();
   refreshPending();
+  if (dataMode) showData();
 }
 
 function updateBar() {
@@ -556,15 +1225,28 @@ document.body.addEventListener("click", async e => {
 
   if (d.nav) {
     view = d.nav === "all" ? { mode: "search", params: "" }
-      : d.nav === "players" ? { mode: "players" }
       : d.nav === "pipeline" ? { mode: "pipeline" }
-      : d.nav === "sql" ? { mode: "sql" }
+      : d.nav === "coaching" ? { mode: "videos", kind: "coaching" }
+      : d.nav === "vods" ? { mode: "videos", kind: "vod" }
+      : d.nav === "data" ? { mode: "data" }
+      : d.nav === "explore" ? { mode: "explore" }
       : d.nav === "shares" ? { mode: "shares" }
       : { mode: "library" };
     if (d.nav === "all") loadFilterOptions();
     render();
   }
   else if (d.s) { view = { mode: "set", id: +d.s, label: d.label, back: view }; render(); }
+  else if (d.exdrill) exDrill(JSON.parse(d.exdrill));
+  else if (d.play) playVideo(d.play, +d.t || 0, d.vtitle || "", d.vid);
+  else if (d.vadd) openVideo(d.vadd, null, d.vset ? +d.vset : null);
+  else if (d.vedit) openVideo(null, videosById.get(+d.vedit));
+  else if (d.vdel) {
+    const v = videosById.get(+d.vdel);
+    if (confirm(`Delete "${v ? v.title : "this video"}"? The YouTube video itself isn't touched.`)) {
+      await fetch("/api/videos/" + d.vdel, { method: "DELETE" });
+      render();
+    }
+  }
   else if ("back" in d) { view = view.back || { mode: "library" }; render(); }
   else if (d.lib) { view = { mode: "library", ...JSON.parse(d.lib) }; render(); }
   else if (d.rplayer) renamePlayer(d.rplayer, d.name);
@@ -588,6 +1270,14 @@ document.body.addEventListener("click", async e => {
     selectGroup(d.rmake);
     updateBar();
     $("bSet").click();
+  }
+  else if (d.rclear !== undefined) {
+    if (confirm(`Permanently delete all ${d.rclear} replay(s) waiting in To review? Games already in a set are not touched.`)) {
+      await api("/api/pipeline/clear", {});
+      selection.clear();
+      view.page = 1;
+      render();
+    }
   }
   else if (d.rdel !== undefined) {
     const ids = groupBoxes(d.rdel).map(c => +c.dataset.id);
@@ -651,7 +1341,6 @@ $("bDelete").onclick = async () => {
 
 // ---------- search and upload ----------
 // The picker uses display names; the database stores a few of them differently.
-const DB_NAMES = { "Mr. Game & Watch": "Game And Watch", "Dr. Mario": "Dr Mario", "Ice Climbers": "Popo,Nana" };
 
 function searchParams() {
   const p = new URLSearchParams();
@@ -722,28 +1411,77 @@ $("files").onchange = () => {                       // the tag/character options
   $("zipOpts").style.display = [...$("files").files].some(isZip) ? "" : "none";
 };
 
-async function uploadSlp(file) {                    // -> "ok" | "duplicate" | "failed"
+async function uploadSlp(file) {                    // -> { status: "ok" | "duplicate" | "skipped" | "failed", error? }
   const body = new FormData();
   body.append("file", file);
+  body.append("skip_empty", $("skipEmpty").checked);
   try {
     const r = await (await fetch("/api/upload", { method: "POST", body })).json();
-    return ["ok", "duplicate"].includes(r.status) ? r.status : "failed";
-  } catch { return "failed"; }
+    return ["ok", "duplicate", "skipped"].includes(r.status) ? { status: r.status }
+                                                  : { status: "failed", error: r.error || r.detail || "upload failed" };
+  } catch (err) { return { status: "failed", error: err.message }; }
 }
 
-async function importZip(file) {
+async function importZip(file, onStatus) {
   const body = new FormData();
   body.append("file", file);
   body.append("import_all", $("zall").checked);
+  body.append("skip_empty", $("skipEmpty").checked);
   body.append("tags", $("ztags").value);
   body.append("characters",
     [...$("zchars").querySelectorAll("input:checked")].map(i => DB_NAMES[i.value] || i.value).join(","));
-  const r = await fetch("/api/import-zip", { method: "POST", body });
-  const text = await r.text();
-  let d = null;
-  try { d = JSON.parse(text); } catch {}
-  if (!r.ok || !d) throw new Error((d && d.detail) || text.slice(0, 200) || r.status);
-  return d;
+  body.append("costumes", JSON.stringify(chosenCostumes()));
+  // XHR, not fetch: it reports upload progress, and lets us read the server's progress lines as they arrive.
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    let seen = 0, result = null;
+    const handleLines = () => {                      // the server streams one JSON event per line
+      const text = xhr.responseText;
+      const end = text.lastIndexOf("\n");
+      if (end < seen) return;
+      for (const line of text.slice(seen, end).split("\n")) {
+        if (!line.trim()) continue;
+        let ev; try { ev = JSON.parse(line); } catch { continue; }
+        if (ev.type === "progress") onStatus(zipStatus(ev));
+        else result = ev;
+      }
+      seen = end + 1;
+    };
+    xhr.upload.onprogress = e => {
+      if (!e.lengthComputable) return;
+      onStatus(e.loaded < e.total
+        ? `uploading ${mb(e.loaded)} of ${mb(e.total)} (${Math.floor(100 * e.loaded / e.total)}%)`
+        : "upload finished, opening the zip");
+    };
+    xhr.onprogress = () => { if (xhr.status === 200) handleLines(); };
+    xhr.onload = () => {
+      if (xhr.status !== 200) {
+        let d = null; try { d = JSON.parse(xhr.responseText); } catch {}
+        return reject(new Error((d && d.detail) || xhr.responseText.slice(0, 200) || xhr.status));
+      }
+      handleLines();
+      if (!result) return reject(new Error("the import stopped before it finished"));
+      if (result.type === "error") return reject(new Error(result.detail));
+      resolve(result);
+    };
+    xhr.onerror = () => reject(new Error("lost connection to the server"));
+    xhr.open("POST", "/api/import-zip");
+    xhr.send(body);
+  });
+}
+
+const mb = n => n >= 1e9 ? (n / 1e9).toFixed(2) + " GB" : (n / 1e6).toFixed(0) + " MB";
+
+function zipStatus(ev) {
+  if (ev.stage === "reading") {
+    const extra = [ev.skipped ? `${ev.skipped} empty skipped` : "", ev.failed ? `${ev.failed} unreadable` : ""]
+      .filter(Boolean).join(", ");
+    return `reading replays ${ev.done} of ${ev.total}` + (extra ? ` (${extra})` : "");
+  }
+  if (ev.stage === "grouping") return `grouping ${ev.games} games into sets`;
+  if (ev.stage === "saving")
+    return `${ev.sets} of ${ev.all_sets} sets to import, saving game ${ev.done} of ${ev.total}`;
+  return "working";
 }
 
 $("up").onclick = async () => {
@@ -754,32 +1492,35 @@ $("up").onclick = async () => {
     return alert("For zip files, enter your tag or pick your character first, or tick \"Import every set\".");
 
   $("up").disabled = true;
-  const counts = { ok: 0, duplicate: 0, failed: 0 };
-  const zipStats = { scanned: 0, added: 0, duplicates: 0, failed: 0 };
-  const review = { items: [], groups: [], mine: {} };
+  const counts = { ok: 0, duplicate: 0, skipped: 0, failed: 0 };
+  const zipStats = { scanned: 0, added: 0, duplicates: 0, skipped: 0, failed: 0 };
+  const failures = [];                               // { filename, reason } for every file that didn't parse
   try {
     for (const [i, f] of slps.entries()) {
       $("st").textContent = ` Uploading file ${i + 1} of ${slps.length}`;
-      counts[await uploadSlp(f)]++;
+      const res = await uploadSlp(f);
+      counts[res.status]++;
+      if (res.status === "failed") failures.push({ filename: f.name, reason: res.error });
     }
     for (const [i, f] of zips.entries()) {
-      $("st").textContent = ` Importing zip ${i + 1} of ${zips.length}, this can take a while`;
-      const d = await importZip(f);
-      for (const k in zipStats) zipStats[k] += d[k];
-      const offset = review.groups.length;           // keep each zip's groups separate
-      review.groups.push(...d.groups);
-      for (const g of d.games) {
-        review.items.push({ ...g, group: g.group + offset });
-        review.mine[g.id] = g.mine_port;
-      }
+      const which = zips.length > 1 ? `Zip ${i + 1} of ${zips.length}: ` : "Zip: ";
+      $("st").textContent = ` ${which}starting upload`;
+      const d = await importZip(f, msg => { $("st").textContent = ` ${which}${msg}`; });
+      for (const k in zipStats) zipStats[k] += d[k] || 0;
+      for (const x of d.failures || []) failures.push({ filename: `${f.name} › ${x.filename}`, reason: x.reason });
     }
 
     const summary = [];
-    if (slps.length) summary.push(`${counts.ok} added, ${counts.duplicate} duplicate, ${counts.failed} failed`);
-    if (zips.length) summary.push(`zip: scanned ${zipStats.scanned}, ${zipStats.added} added, ${zipStats.duplicates} already here, ${zipStats.failed} failed, ${review.items.length} game(s) to review`);
-    $("st").textContent = " " + summary.join("; ");
-    if (review.items.length) view = { mode: "pipeline" };
-    render();
+    const skippedNote = n => n ? `, ${n} empty skipped` : "";
+    if (slps.length) summary.push(`${counts.ok} added, ${counts.duplicate} duplicate${skippedNote(counts.skipped)}, ${counts.failed} failed`);
+    if (zips.length) summary.push(`zip: scanned ${zipStats.scanned}, ${zipStats.added} added, ${zipStats.duplicates} already here${skippedNote(zipStats.skipped)}, ${zipStats.failed} failed`);
+    $("st").innerHTML = " " + esc(summary.join("; ")) +
+      (counts.ok + zipStats.added ? ` <a class="link" data-nav="pipeline">Review now</a>` : "") +
+      (failures.length
+        ? `<details class="upfail"${failures.length <= 5 ? " open" : ""}><summary>${failures.length} file${failures.length > 1 ? "s" : ""} couldn't be read</summary><ul>` +
+          failures.map(x => `<li><b>${esc(x.filename)}</b>: ${esc(x.reason)}</li>`).join("") + `</ul></details>`
+        : "");
+    render();                                        // the new games wait in the To review tab
   } catch (err) {
     $("st").textContent = " Error: " + err.message;
   } finally { $("up").disabled = false; }
@@ -948,6 +1689,75 @@ $("evsave").onclick = async () => {
   render();
 };
 
+// ---------- My Hub: switch to another player's hub ----------
+let whoPlayers = null, whoIdx = 0, whoShown = [];
+function renderWho() {
+  const on = view.mode === "library";
+  $("who").style.display = on ? "" : "none";
+  if (!on) return whoToggle(false);
+  $("whoName").textContent = view.player_id ? view.name : "Your Games";
+  $("whoMe").style.display = view.player_id ? "" : "none";
+  if (!$("whoPanel").hidden) whoFilter();
+}
+async function whoToggle(open) {
+  $("whoPanel").hidden = !open;
+  $("whoBtn").setAttribute("aria-expanded", open);
+  $("whoBtn").textContent = open ? "Hide players" : "Find a player";
+  if (!open) return;
+  if (!whoPlayers) whoPlayers = (await get("/api/players")).filter(p => p.games || p.is_me)
+    .sort((a, b) => b.is_me - a.is_me || b.games - a.games || a.name.localeCompare(b.name));
+  whoIdx = 0;
+  whoFilter();
+  $("whoQ").focus();
+}
+const whoFold = t => t.normalize("NFKC").toLocaleLowerCase();
+function whoFilter() {
+  if (!whoPlayers) return;
+  const q = whoFold($("whoQ").value.trim());
+  whoShown = whoPlayers.filter(p => !q || whoFold(p.name).includes(q));
+  // names that start with the search come first
+  if (q) whoShown.sort((a, b) => whoFold(b.name).startsWith(q) - whoFold(a.name).startsWith(q));
+  whoIdx = Math.min(whoIdx, Math.max(whoShown.length - 1, 0));
+  const mark = name => {
+    const i = q ? whoFold(name).indexOf(q) : -1;
+    return i < 0 || whoFold(name).length !== name.length ? esc(name)
+      : esc(name.slice(0, i)) + "<mark>" + esc(name.slice(i, i + q.length)) + "</mark>" + esc(name.slice(i + q.length));
+  };
+  const cur = view.player_id || (whoPlayers.find(p => p.is_me) || {}).id;
+  $("whoList").innerHTML = whoShown.slice(0, 300).map((p, i) =>
+    `<li role="option" data-who="${p.id}" aria-selected="${i === whoIdx}" class="${i === whoIdx ? "on" : ""}${p.id === cur ? " cur" : ""}">
+      <span class="nm">${mark(p.name)}</span>${p.is_me ? `<span class="badge">you</span>` : ""}
+      <span class="n">${plural(p.games, "game")}</span>
+      <a class="link" data-rplayer="${p.id}" data-name="${esc(p.name)}">Rename</a></li>`).join("")
+    || `<li class="none">No players match “${esc($("whoQ").value.trim())}”.</li>`;
+  $("whoCount").textContent = q ? `${whoShown.length} of ${whoPlayers.length} players` : `${whoPlayers.length} players`;
+}
+function whoGo(id) {
+  const p = whoPlayers.find(x => x.id === +id);
+  if (!p) return;
+  view = p.is_me ? { mode: "library" } : { mode: "library", player_id: p.id, name: p.name };
+  $("whoQ").value = "";
+  whoToggle(false);
+  render();
+}
+$("whoBtn").onclick = () => whoToggle($("whoPanel").hidden);
+$("whoMe").onclick = () => { view = { mode: "library" }; render(); };
+$("whoQ").oninput = () => { whoIdx = 0; whoFilter(); };
+$("whoQ").onkeydown = e => {
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    whoIdx = Math.max(0, Math.min(whoShown.length - 1, whoIdx + (e.key === "ArrowDown" ? 1 : -1)));
+    whoFilter();
+    $("whoList").querySelector("li.on")?.scrollIntoView({ block: "nearest" });
+  } else if (e.key === "Enter" && whoShown[whoIdx]) whoGo(whoShown[whoIdx].id);
+  else if (e.key === "Escape") { whoToggle(false); $("whoBtn").focus(); }
+};
+$("whoList").onclick = e => {
+  if (e.target.closest("[data-rplayer]")) return;     // Rename is handled by the page-wide click handler
+  const li = e.target.closest("li[data-who]");
+  if (li) whoGo(li.dataset.who);
+};
+
 async function renamePlayer(id, current) {
   const name = (prompt("Rename player", current) || "").trim();
   if (!name || name === current) return;
@@ -958,37 +1768,25 @@ async function renamePlayer(id, current) {
     method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }),
   });
   if (!r.ok) return alert("Rename failed");
+  const res = await r.json().catch(() => ({}));
+  if (view.player_id === +id) {                     // keep this hub open under its new name, or the player it merged into
+    view.name = clash ? clash.name : name;
+    if (res.merged_into) view.player_id = res.merged_into;
+  }
+  whoPlayers = null;                                // the player list is stale now
+  if (!$("whoPanel").hidden) await whoToggle(true);
+  if (EX) {                                         // keep the Explorer's player and opponent lists in step
+    EX = await get("/api/explore/options");
+    const keep = $("exPersp").value, me = EX.players.find(p => p.is_me);
+    $("exPersp").innerHTML = (me ? `<option value="me">Me (${esc(me.name)})</option>` : `<option value="me">Me</option>`) +
+      EX.players.filter(p => !p.is_me).map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join("") + `<option value="any">Anyone</option>`;
+    $("exPersp").value = [...$("exPersp").options].some(o => o.value === keep) ? keep : (res.merged_into && keep === id ? String(res.merged_into) : "me");
+    dFill("exOpp", EX.names, $("exOpp").options[0].textContent);
+  }
   render();
 }
 
 // ---------- SQL explorer ----------
-function sqlTable(r) {
-  if (!r.columns.length) return "";
-  const head = r.columns.map(c => `<th>${esc(c)}`).join("");
-  const body = r.rows.map(row => `<tr>${row.map(v => `<td>${esc(v)}`).join("")}</tr>`).join("");
-  return `<div style="overflow-x:auto;margin:.8rem 0"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>
-    <div class="muted">${r.rows.length} row(s)${r.truncated ? " (first 500 shown)" : ""}${r.games.length ? "; related games listed below" : ""}</div>`;
-}
-
-$("sqlrun").onclick = async () => {
-  $("sqlrun").disabled = true;
-  try {
-    const r = await fetch("/api/sql", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ query: $("sqlq").value }),
-    });
-    const d = await r.json();
-    if (!r.ok) {
-      view.result = null;
-      await render();
-      $("sqlOut").innerHTML = `<div class="muted" style="margin:.8rem 0">Error: ${esc(d.detail)}</div>`;
-      return;
-    }
-    view.result = d;
-    render();
-  } finally { $("sqlrun").disabled = false; }
-};
-
 // ---------- share links ----------
 $("bShare").onclick = async () => {
   const title = prompt("Name for this shared link", "Shared replays");
@@ -999,6 +1797,527 @@ $("bShare").onclick = async () => {
   prompt("Link created and copied (valid for 30 days):", d.url);
 };
 
+
+// ---------- data tab ----------
+// One filter row scopes every chart. Each chart card has a Table view with the same numbers.
+const pct = v => v == null ? "-" : Math.round(v * 100) + "%";
+// a small win/loss bar and the winrate, for folder, set and Explorer rows
+function wlCell(w, l, label) {
+  if (!w && !l) return "";
+  return `<span class="wlcell"><span class="wl exbar" ${tip(`${w}–${l}`, label)}>${w ? `<span class="w" style="flex:${w}"></span>` : ""}${l ? `<span class="l" style="flex:${l}"></span>` : ""}</span>` +
+    `<span class="wlpct">${pct(w / (w + l))}</span></span>`;
+}
+const D = { opts: null, data: null, unit: "games", views: {}, min: { matchups: 3, stages: 1 }, sort: { matchups: "most", stages: "most" }, oppAll: false };
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const monthName = ym => { const [y, m] = ym.split("-"); return `${MONTHS[+m - 1]} ${y}`; };
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+const tip = (v, ...lines) => `data-tip="${esc(JSON.stringify({ v, l: lines.filter(Boolean) }))}" tabindex="0"`;
+
+function dFill(id, values, any) {
+  const keep = $(id).value;
+  $(id).innerHTML = `<option value="">${esc(any)}</option>` + values.map(v => `<option value="${esc(v)}">${esc(v)}</option>`).join("");
+  $(id).value = values.includes(keep) ? keep : "";
+}
+
+async function showData() {
+  D.opts = await get("/api/stats/options");
+  $("dEmpty").style.display = D.opts.has_games ? "none" : "";
+  const names = D.opts.opponents.map(o => o.name);
+  dFill("fopp", names, "Any opponent");                    dFill("popp", names, "Opponent: unknown");
+  dFill("fmine", D.opts.mine, "Any of my characters");     dFill("pmine", D.opts.mine, "My character: any");
+  dFill("ftheirs", D.opts.theirs, "Any opponent character"); dFill("ptheirs", D.opts.theirs, "Their character: any");
+  dFill("fstage", D.opts.stages, "Any stage");             dFill("pstage", D.opts.stages, "Stage: any");
+  refreshData();
+}
+
+let dataSeq = 0;
+async function refreshData() {
+  const p = new URLSearchParams();
+  for (const [k, id] of [["opp", "fopp"], ["mine", "fmine"], ["theirs", "ftheirs"], ["stage", "fstage"], ["days", "frange"]])
+    if ($(id).value) p.set(k, $(id).value);
+  p.set("window", D.window || 10);
+  const seq = ++dataSeq;
+  $("dgrid").classList.add("loading"); $("kpis").classList.add("loading");      // keep the old frame while loading
+  const data = await get("/api/stats/dashboard?" + p);
+  if (seq !== dataSeq) return;
+  D.data = data;
+  $("dgrid").classList.remove("loading"); $("kpis").classList.remove("loading");
+  drawData();
+}
+
+function drawData() {
+  const d = D.data;
+  if (!d) return;
+  const sets = D.unit === "sets";
+  const filters = [["fopp", "vs "], ["fmine", "as "], ["ftheirs", "against "], ["fstage", "on "], ["frange", ""]]
+    .filter(([id]) => $(id).value).map(([id, pre]) => pre + $(id).selectedOptions[0].textContent.replace(/^Last/, "in the last"));
+  $("dNote").textContent = `${plural(d.record.games, "game")} and ${plural(d.sets.sets, "set")}` +
+    (filters.length ? " " + filters.join(", ") : "") + "." +
+    (d.undated_skipped ? ` ${plural(d.undated_skipped, "game")} with no real date (console clock not set) are left out of the time range.` : "");
+  drawKpis(d, sets);
+  drawTrend(d, sets);
+  drawMonths(d, sets);
+  drawBarList("cMatchups", "Matchups", "Your winrate against each character, compared with 50%", sets ? d.theirs.filter(r => r.set.sets) : d.theirs, sets, "matchups");
+  drawBarList("cStages", "Stages", "Your winrate on each stage, compared with 50%", sets ? d.stages.filter(r => r.set.sets) : d.stages, sets, "stages");
+  drawHeat(d);
+  drawMargins(d);
+  drawLengths(d);
+  drawOpponents(d);
+  drawRecent(d);
+  drawChars(d, sets);
+}
+
+// ---- card shell: title, controls, Chart/Table switch
+function vcard(id, { title, sub = "", controls = "", body, table, legend = "", toggle = true }) {
+  const mode = toggle ? D.views[id] || "chart" : "chart";
+  $(id).innerHTML = `<div class="vhead"><div class="t"><h3>${esc(title)}</h3></div>
+    <div class="vctl">${controls}${toggle ? `<span class="seg"><button data-vview="${id}|chart" class="${mode === "chart" ? "on" : ""}">Chart</button><button data-vview="${id}|table" class="${mode === "table" ? "on" : ""}">Table</button></span>` : ""}</div></div>
+    ${sub ? `<div class="vsub">${sub}</div>` : ""}<div class="vbody">${mode === "chart" ? body() : tableHtml(table)}</div>${mode === "chart" ? legend : ""}`;
+}
+const cardWidth = id => Math.max(260, $(id).clientWidth - 34);
+function tableHtml(t) {
+  if (!t || !t.rows.length) return `<div class="vempty">Nothing to show.</div>`;
+  const num = new Set(t.num || []);
+  return `<table class="vtable"><thead><tr>${t.head.map((h, i) => `<th${num.has(i) ? ' class="n"' : ""}>${esc(h)}</th>`).join("")}</tr></thead>
+    <tbody>${t.rows.map(r => `<tr>${r.map((c, i) => `<td${num.has(i) ? ' class="n"' : ""}>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+}
+const legendWL = (won = "Won", lost = "Lost") =>
+  `<div class="vlegend"><span><i style="background:var(--win)"></i>${won}</span><span><i style="background:var(--loss)"></i>${lost}</span></div>`;
+// a column whose data end is rounded (4px) and whose baseline end is square
+function colPath(x, yBase, h, w, up) {
+  if (h <= 0) return "";
+  const r = Math.min(4, h, w / 2), y = up ? yBase - h : yBase + h;
+  return up
+    ? `M${x},${yBase}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${yBase}Z`
+    : `M${x},${yBase}V${y - r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y - r}V${yBase}Z`;
+}
+const niceMax = v => { if (v <= 5) return Math.max(1, v); const step = Math.pow(10, Math.floor(Math.log10(v))); return Math.ceil(v / (step / 2)) * (step / 2); };
+
+// ---- headline numbers
+function drawKpis(d, sets) {
+  const r = d.record, s = d.sets;
+  const game = { lbl: "Game winrate", val: pct(r.winrate), sub: `${r.wins}–${r.losses} in ${plural(r.games, "game")}` };
+  const set = { lbl: "Set winrate", val: pct(s.winrate), sub: `${s.won}–${s.lost} in ${plural(s.sets, "set")}` };
+  const [first, second] = sets ? [set, game] : [game, set];
+  const tiles = [{ ...first, hero: true }, second];
+  if (r.games > 20 && d.recent.winrate != null) {
+    const pts = Math.round((d.recent.winrate - r.winrate) * 100);
+    tiles.push({ lbl: "Last 20 games", val: pct(d.recent.winrate),
+      sub: pts ? `<span class="${pts > 0 ? "delta-up" : "delta-down"}">${pts > 0 ? "▲" : "▼"} ${Math.abs(pts)} pts</span> vs all shown` : "same as all shown", raw: true });
+  }
+  if (d.streak.current) tiles.push({ lbl: "Current streak", val: `${d.streak.current} ${d.streak.current_won ? (d.streak.current === 1 ? "win" : "wins") : (d.streak.current === 1 ? "loss" : "losses")}`,
+    sub: `Longest win streak: ${d.streak.longest_win}` });
+  if (d.avg_seconds) tiles.push({ lbl: "Average game", val: fmtT(Math.round(d.avg_seconds)), sub: "minutes" });
+  $("kpis").innerHTML = tiles.map(t => `<div class="kpi${t.hero ? " hero" : ""}"><div class="lbl">${t.lbl}</div><div class="val">${esc(t.val)}</div><div class="sub">${t.raw ? t.sub : esc(t.sub)}</div></div>`).join("");
+}
+
+// ---- rolling winrate line, with a crosshair
+function drawTrend(d, sets) {
+  const pts = sets ? d.set_timeline : d.timeline, noun = sets ? "set" : "game";
+  const wins = [5, 10, 20, 50].map(w => `<option value="${w}"${w === d.window ? " selected" : ""}>last ${w}</option>`).join("");
+  vcard("cTrend", {
+    title: "Form over time",
+    sub: `Winrate over your last ${d.window} ${noun}s, one point per ${noun}, oldest on the left`,
+    controls: `<select id="twin" aria-label="Rolling window">${wins}</select>`,
+    table: { head: ["#", "Date", "Result", `Rolling winrate`], num: [0, 3], rows: pts.slice().reverse().map(p => [p.n, p.date || "unknown", p.won ? "Won" : "Lost", pct(p.wr)]) },
+    body: () => {
+      if (pts.length < 2) return `<div class="vempty">Need at least 2 ${noun}s with these filters to draw this.</div>`;
+      const W = cardWidth("cTrend"), H = 230, L = 38, R = 46, T = 10, B = 26;
+      const x = i => L + (W - L - R) * i / (pts.length - 1), y = v => T + (H - T - B) * (1 - v);
+      D.trend = { pts, x, y, L, R, W, H, T, B, noun };
+      const grid = [0, .25, .75, 1].map(v => `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v * 100}%</text>`).join("");
+      const line = pts.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.wr).toFixed(1)}`).join("");
+      const area = `${line}L${x(pts.length - 1).toFixed(1)},${y(0)}L${x(0)},${y(0)}Z`;
+      const ticks = [];
+      const step = Math.max(1, Math.floor(pts.length / 5));
+      for (let i = 0; i < pts.length; i += step) ticks.push(i);
+      const xt = ticks.map(i => `<text x="${x(i).toFixed(1)}" y="${H - 6}" text-anchor="${i === 0 ? "start" : "middle"}">${esc(pts[i].date ? `${MONTHS[+pts[i].date.slice(5, 7) - 1]} ’${pts[i].date.slice(2, 4)}` : `#${pts[i].n}`)}</text>`).join("");
+      const last = pts[pts.length - 1];
+      return `<svg class="viz" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Rolling winrate, now ${pct(last.wr)}">
+        ${grid}<line class="base" x1="${L}" x2="${W - R}" y1="${y(0)}" y2="${y(0)}"/>
+        <path class="area" d="${area}"/>
+        <line class="ref" x1="${L}" x2="${W - R}" y1="${y(.5)}" y2="${y(.5)}"/><text x="${W - R + 6}" y="${y(.5) + 4}">50%</text>
+        <path class="line" d="${line}"/>
+        <circle class="dot w" r="4" cx="${x(pts.length - 1)}" cy="${y(last.wr)}"/>
+        <text class="lab" x="${x(pts.length - 1) + 8}" y="${y(last.wr) - 8}">${pct(last.wr)}</text>
+        ${xt}
+        <g id="tcross" style="display:none"><line class="cross" y1="${T}" y2="${H - B}"/><circle class="dot w" r="4"/></g>
+        <rect data-trend="1" x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}" fill="transparent"/></svg>`;
+    },
+  });
+}
+
+// ---- wins above the line, losses below, per month
+function drawMonths(d, sets) {
+  const ms = d.months.map(m => ({ m: m.month, w: sets ? m.set_won : m.wins, l: sets ? m.set_lost : m.losses })).filter(m => m.w + m.l);
+  const noun = sets ? "sets" : "games";
+  vcard("cMonths", {
+    title: "Results by month", sub: `${noun[0].toUpperCase() + noun.slice(1)} won above the line, lost below`,
+    legend: ms.length ? legendWL() : "",
+    table: { head: ["Month", "Won", "Lost", "Winrate"], num: [1, 2, 3], rows: ms.map(m => [monthName(m.m), m.w, m.l, pct(m.w / (m.w + m.l))]) },
+    body: () => {
+      if (!ms.length) return `<div class="vempty">No dated ${noun} with these filters.</div>`;
+      const W = cardWidth("cMonths"), H = 210, L = 34, R = 8, T = 16, B = 24;
+      const maxW = niceMax(Math.max(...ms.map(m => m.w), 1)), maxL = niceMax(Math.max(...ms.map(m => m.l), 1));
+      const k = (H - T - B) / (maxW + maxL), y0 = T + maxW * k;
+      const slot = (W - L - R) / ms.length, bw = Math.min(24, slot * .6);
+      const every = Math.ceil(ms.length / Math.max(1, Math.floor((W - L - R) / 46)));
+      const cols = ms.map((m, i) => {
+        const cx = L + slot * i + slot / 2, x = cx - bw / 2;
+        const [mo, yr] = monthName(m.m).split(" ");
+        const label = i % every ? "" : `<text x="${cx}" y="${H - 6}" text-anchor="middle">${mo}${i === 0 || mo === "Jan" ? " " + yr.slice(2) : ""}</text>`;
+        return `<g ${tip(`${m.w}–${m.l}`, monthName(m.m), `${pct(m.w / (m.w + m.l))} won`)}>
+          <rect x="${L + slot * i}" y="${T}" width="${slot}" height="${H - T - B}" fill="transparent"/>
+          <path class="w" d="${colPath(x, y0 - 1, m.w * k, bw, true)}"/><path class="l" d="${colPath(x, y0 + 1, m.l * k, bw, false)}"/></g>${label}`;
+      }).join("");
+      return `<svg class="viz" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Wins and losses by month">
+        <line class="grid" x1="${L}" x2="${W - R}" y1="${T}" y2="${T}"/><line class="grid" x1="${L}" x2="${W - R}" y1="${H - B}" y2="${H - B}"/>
+        <text x="${L - 6}" y="${T + 4}" text-anchor="end">${maxW}</text><text x="${L - 6}" y="${y0 + 4}" text-anchor="end">0</text>
+        <text x="${L - 6}" y="${H - B + 4}" text-anchor="end">${maxL}</text>
+        ${cols}<line class="base" x1="${L}" x2="${W - R}" y1="${y0}" y2="${y0}"/></svg>`;
+    },
+  });
+}
+
+// ---- winrate vs 50% for each character / stage
+function drawBarList(id, title, sub, rows, sets, key) {
+  const n = r => sets ? r.set.sets : r.games, wr = r => sets ? r.set.winrate : r.winrate;
+  const w = r => sets ? r.set.won : r.wins, l = r => sets ? r.set.lost : r.losses;
+  const min = D.min[key], sort = D.sort[key], noun = sets ? "set" : "game";
+  const shown = rows.filter(r => n(r) >= min).sort(
+    sort === "best" ? (a, b) => wr(b) - wr(a) || n(b) - n(a) : sort === "worst" ? (a, b) => wr(a) - wr(b) || n(b) - n(a) : (a, b) => n(b) - n(a));
+  const hidden = rows.length - shown.length;
+  const controls = `<select data-vmin="${key}" aria-label="Minimum ${noun}s">${[1, 3, 5, 10].map(v => `<option value="${v}"${v === min ? " selected" : ""}>${v}+ ${noun}s</option>`).join("")}</select>
+    <select data-vsort="${key}" aria-label="Sort">${[["most", "Most played"], ["best", "Best"], ["worst", "Worst"]].map(([v, t]) => `<option value="${v}"${v === sort ? " selected" : ""}>${t}</option>`).join("")}</select>`;
+  vcard(id, {
+    title, sub, controls,
+    legend: shown.length ? `<div class="vlegend"><span><i style="background:var(--loss)"></i>below 50%</span><span><i style="background:var(--win)"></i>above 50%</span>${hidden ? `<span>${hidden} with fewer than ${min} ${noun}s hidden</span>` : ""}</div>` : "",
+    table: { head: [title === "Stages" ? "Stage" : "Character", "Won", "Lost", "Winrate"], num: [1, 2, 3], rows: shown.map(r => [r.name, w(r), l(r), pct(wr(r))]) },
+    body: () => shown.length ? `<div class="blist">${shown.map(r => {
+      const v = wr(r), bar = v >= .5
+        ? `<span class="b w" style="left:50%;width:${((v - .5) * 100).toFixed(1)}%"></span>`
+        : `<span class="b l" style="right:50%;width:${((.5 - v) * 100).toFixed(1)}%"></span>`;
+      return `<span class="row-hit" ${tip(pct(v), r.name, `${w(r)}–${l(r)} in ${plural(n(r), noun)}`)}>
+        <span class="nm">${esc(r.name)}<small>${n(r)}</small></span><span class="track"><span class="mid"></span>${bar}</span><span class="v">${pct(v)}</span></span>`;
+    }).join("")}</div>` : `<div class="vempty">Nothing with ${min}+ ${noun}s. Lower the minimum to see more.</div>`,
+  });
+}
+
+// ---- matchup x stage heatmap (games)
+function hexToOklab(hex) {
+  const n = parseInt(hex.trim().slice(1), 16);
+  const lin = c => (c /= 255) <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
+  const [r, g, b] = [lin(n >> 16 & 255), lin(n >> 8 & 255), lin(n & 255)];
+  const l = Math.cbrt(.4122214708 * r + .5363325363 * g + .0514459929 * b);
+  const m = Math.cbrt(.2119034982 * r + .6806995451 * g + .1073969566 * b);
+  const s = Math.cbrt(.0883024619 * r + .2817188376 * g + .6299787005 * b);
+  return [.2104542553 * l + .793617785 * m - .0040720468 * s, 1.9779984951 * l - 2.428592205 * m + .4505937099 * s, .0259040371 * l + .7827717662 * m - .808675766 * s];
+}
+function oklabToHex([L, a, b]) {
+  const l = (L + .3963377774 * a + .2158037573 * b) ** 3, m = (L - .1055613458 * a - .0638541728 * b) ** 3, s = (L - .0894841775 * a - 1.291485548 * b) ** 3;
+  const enc = c => { c = c <= .0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - .055; return Math.round(Math.min(1, Math.max(0, c)) * 255); };
+  return "#" + [4.0767416621 * l - 3.3077115913 * m + .2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - .3413193965 * s, -.0041960863 * l - .7034186147 * m + 1.707614701 * s]
+    .map(enc).map(v => v.toString(16).padStart(2, "0")).join("");
+}
+function divColor(wr) {                             // diverging: loss red <- gray 50% -> win blue
+  const css = getComputedStyle($("dataPage"));
+  const t = (wr - .5) * 2, mid = hexToOklab(css.getPropertyValue("--mid")), pole = hexToOklab(css.getPropertyValue(t >= 0 ? "--win" : "--loss"));
+  return oklabToHex(mid.map((v, i) => v + (pole[i] - v) * Math.abs(t)));
+}
+function drawHeat(d) {
+  const chars = d.theirs.slice().sort((a, b) => b.games - a.games).slice(0, 8).map(r => r.name);
+  const stages = d.stages.slice().sort((a, b) => b.games - a.games).map(r => r.name);
+  const cell = {};
+  d.heat.forEach(h => cell[h.theirs + "|" + h.stage] = h);
+  vcard("cHeat", {
+    title: "Matchups on each stage", sub: "Your game winrate for each opponent character (rows) on each stage (columns). Faded: fewer than 3 games.",
+    legend: chars.length ? `<div class="vlegend"><span>0%<span class="scale" style="background:linear-gradient(to right, var(--loss), var(--mid), var(--win))"></span>100%</span><span><i style="border:1px dashed var(--line)"></i>not played</span></div>` : "",
+    table: { head: ["Character", "Stage", "Won", "Lost", "Winrate"], num: [2, 3, 4],
+      rows: d.heat.slice().sort((a, b) => b.games - a.games).map(h => [h.theirs, h.stage, h.wins, h.losses, pct(h.winrate)]) },
+    body: () => {
+      if (!chars.length || !stages.length) return `<div class="vempty">Nothing to show with these filters.</div>`;
+      const head = `<span></span>` + stages.map(s => `<span class="h">${esc(s.replace("Pokemon Stadium", "Stadium").replace("Final Destination", "FD").replace("Fountain Of Dreams", "Fountain").replace(" N64", ""))}</span>`).join("");
+      const body = chars.map(c => `<span class="r">${esc(c)}</span>` + stages.map(s => {
+        const h = cell[c + "|" + s];
+        if (!h) return `<span class="c none" ${tip("not played", `${c} on ${s}`)}></span>`;
+        return `<span class="c" style="background:${divColor(h.winrate)};${h.games < 3 ? "opacity:.45" : ""}" ${tip(pct(h.winrate), `${c} on ${s}`, `${h.wins}–${h.losses} in ${plural(h.games, "game")}`)}></span>`;
+      }).join("")).join("");
+      return `<div class="heat" style="grid-template-columns:minmax(5.5rem,max-content) repeat(${stages.length}, minmax(0,1fr))">${head}${body}</div>`;
+    },
+  });
+}
+
+// ---- how close games were: stocks the winner had left
+function drawMargins(d) {
+  const ms = d.margins.filter(m => m.margin !== -4 || m.games);
+  const total = ms.reduce((a, m) => a + m.games, 0);
+  const lab = m => m.margin > 0 ? `Won with ${plural(m.margin, "stock")} left` : `Lost, they had ${plural(-m.margin, "stock")} left`;
+  vcard("cMargins", {
+    title: "How close games were", sub: "Stocks the winner had left at the end. Left: games you lost. Right: games you won.",
+    legend: total ? legendWL("You won", "You lost") : "",
+    table: { head: ["Result", "Games"], num: [1], rows: ms.map(m => [lab(m), m.games]) },
+    body: () => {
+      if (!total) return `<div class="vempty">No finished games with these filters.</div>`;
+      const W = cardWidth("cMargins"), H = 190, L = 8, R = 8, T = 18, B = 40;
+      const max = Math.max(...ms.map(m => m.games), 1), k = (H - T - B) / max;
+      const slot = (W - L - R) / ms.length, bw = Math.min(24, slot * .55), y0 = H - B;
+      const split = ms.findIndex(m => m.margin > 0);
+      const cols = ms.map((m, i) => {
+        const cx = L + slot * i + slot / 2, h = m.games * k;
+        return `<g ${tip(String(m.games), lab(m), pct(m.games / total) + " of games")}><rect x="${L + slot * i}" y="${T - 14}" width="${slot}" height="${H - T - B + 14}" fill="transparent"/>
+          <path class="${m.margin > 0 ? "w" : "l"}" d="${colPath(cx - bw / 2, y0, h, bw, true)}"/>
+          ${m.games ? `<text class="lab" x="${cx}" y="${y0 - h - 5}" text-anchor="middle">${m.games}</text>` : ""}</g>
+          <text x="${cx}" y="${y0 + 15}" text-anchor="middle">${Math.abs(m.margin)}</text>`;
+      }).join("");
+      const sx = L + slot * split;
+      return `<svg class="viz" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Games by stocks left for the winner">
+        ${cols}<line class="base" x1="${L}" x2="${W - R}" y1="${y0}" y2="${y0}"/>
+        <line class="grid" x1="${sx}" x2="${sx}" y1="${T - 10}" y2="${y0 + 22}"/>
+        <text x="${(L + sx) / 2}" y="${H - 6}" text-anchor="middle">you lost · their stocks left</text>
+        <text x="${(sx + W - R) / 2}" y="${H - 6}" text-anchor="middle">you won · your stocks left</text></svg>`;
+    },
+  });
+}
+
+// ---- game length
+function drawLengths(d) {
+  const bs = d.lengths.filter((b, i) => b.games || d.lengths.slice(i).some(x => x.games) && d.lengths.slice(0, i + 1).some(x => x.games));
+  const total = bs.reduce((a, b) => a + b.games, 0);
+  vcard("cLengths", {
+    title: "Game length", sub: `How long your games last, in minutes${d.avg_seconds ? `. Average ${fmtT(Math.round(d.avg_seconds))}` : ""}`,
+    table: { head: ["Length", "Games", "Won", "Lost", "Winrate"], num: [1, 2, 3, 4], rows: bs.map(b => [b.label, b.games, b.wins, b.losses, pct(b.winrate)]) },
+    body: () => {
+      if (!total) return `<div class="vempty">No games with these filters.</div>`;
+      const W = cardWidth("cLengths"), H = 190, L = 8, R = 8, T = 18, B = 24;
+      const max = Math.max(...bs.map(b => b.games), 1), k = (H - T - B) / max;
+      const slot = (W - L - R) / bs.length, bw = Math.min(24, slot * .55), y0 = H - B;
+      return `<svg class="viz" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Games by length">
+        ${bs.map((b, i) => {
+          const cx = L + slot * i + slot / 2, h = b.games * k;
+          return `<g ${tip(plural(b.games, "game"), b.label, b.games ? `${pct(b.winrate)} won (${b.wins}–${b.losses})` : "")}><rect x="${L + slot * i}" y="${T - 14}" width="${slot}" height="${H - T - B + 14}" fill="transparent"/>
+            <path class="w" d="${colPath(cx - bw / 2, y0, h, bw, true)}"/>${b.games ? `<text class="lab" x="${cx}" y="${y0 - h - 5}" text-anchor="middle">${b.games}</text>` : ""}</g>
+            <text x="${cx}" y="${H - 6}" text-anchor="middle">${esc(b.label.replace(" min", "").replace("-", "–"))}</text>`;
+        }).join("")}<line class="base" x1="${L}" x2="${W - R}" y1="${y0}" y2="${y0}"/></svg>`;
+    },
+  });
+}
+
+// ---- opponents (a table is the right form here: many rows, several numbers each)
+function drawOpponents(d) {
+  const rows = d.opponents.slice().sort((a, b) => b.games - a.games || (b.last || "").localeCompare(a.last || ""));
+  const shown = D.oppAll ? rows : rows.slice(0, 12);
+  vcard("cOpponents", {
+    title: "Opponents", sub: "Everyone you've played, most played first. Click a name to filter the page to them.", toggle: false,
+    controls: rows.length > 12 ? `<button data-oppall>${D.oppAll ? "Show fewer" : `Show all ${rows.length}`}</button>` : "",
+    body: () => rows.length ? `<table class="vtable"><thead><tr><th>Opponent</th><th class="n">Games</th><th></th><th class="n">Winrate</th><th class="n">Sets</th><th class="n">Last played</th></tr></thead><tbody>
+      ${shown.map(r => `<tr data-fopp="${esc(r.name)}"><td><a class="link">${esc(r.name)}</a></td><td class="n">${r.wins}–${r.losses}</td>
+        <td style="width:28%"><span class="wl" ${tip(`${r.wins}–${r.losses}`, r.name, pct(r.winrate) + " of games won")}>${r.wins ? `<span class="w" style="flex:${r.wins}"></span>` : ""}${r.losses ? `<span class="l" style="flex:${r.losses}"></span>` : ""}</span></td>
+        <td class="n">${pct(r.winrate)}</td><td class="n">${r.set.sets ? `${r.set.won}–${r.set.lost}` : "-"}</td><td class="n">${esc(r.last || "-")}</td></tr>`).join("")}
+      </tbody></table>` : `<div class="vempty">No opponents with these filters.</div>`,
+  });
+}
+
+function drawRecent(d) {
+  vcard("cRecent", {
+    title: "Recent sets", sub: "Your last 10 sets. Click one to open it.", toggle: false,
+    body: () => d.recent_sets.length ? `<table class="vtable"><tbody>${d.recent_sets.map(s => `<tr>
+      <td><a class="link" data-s="${s.id}" data-label="${esc(s.label || "")}">${esc(s.label || "Set")}</a>${s.event ? `<div class="muted" style="font-size:.78rem">${esc(s.event)}</div>` : ""}</td>
+      <td class="n">${s.wins}–${s.losses}</td>
+      <td>${s.won == null ? `<span class="res">even</span>` : `<span class="res ${s.won ? "won" : "lost"}"><i></i>${s.won ? "Won" : "Lost"}</span>`}</td>
+      <td class="n muted">${esc(s.date || "")}</td></tr>`).join("")}</tbody></table>` : `<div class="vempty">No sets with these filters. Games count toward sets once they're saved in one.</div>`,
+  });
+}
+
+function drawChars(d, sets) {
+  if (d.mine.length < 2) { $("cChars").innerHTML = ""; return; }
+  const rows = d.mine.slice().sort((a, b) => b.games - a.games), max = rows[0].games;
+  vcard("cChars", {
+    title: "Characters you play", sub: "Games on each character",
+    table: { head: ["Character", "Games", "Won", "Lost", "Winrate"], num: [1, 2, 3, 4], rows: rows.map(r => [r.name, r.games, r.wins, r.losses, pct(r.winrate)]) },
+    body: () => `<div class="blist">${rows.map(r => `<span class="row-hit" ${tip(plural(r.games, "game"), r.name, `${pct(r.winrate)} won (${r.wins}–${r.losses})`)}>
+      <span class="nm">${esc(r.name)}</span><span class="track"><span class="b u" style="width:${(r.games / max * 100).toFixed(1)}%"></span></span><span class="v">${r.games}</span></span>`).join("")}</div>`,
+  });
+}
+
+// ---- tooltip (enhances; every number is also in the Table view)
+function showTip(data, cx, cy) {
+  const t = $("vtip");
+  t.replaceChildren();
+  const b = document.createElement("b"); b.textContent = data.v; t.appendChild(b);
+  for (const line of data.l) { const div = document.createElement("div"); div.textContent = line; t.appendChild(div); }
+  t.hidden = false;
+  const r = t.getBoundingClientRect();
+  t.style.left = Math.min(innerWidth - r.width - 8, cx + 14) + "px";
+  t.style.top = Math.max(8, cy - r.height - 12) + "px";
+}
+const hideTip = () => { $("vtip").hidden = true; const c = document.getElementById("tcross"); if (c) c.style.display = "none"; };
+document.addEventListener("pointermove", e => {
+  if (e.target.dataset && e.target.dataset.trend && D.trend) {        // trend crosshair snaps to the nearest point
+    const t = D.trend, box = e.target.getBoundingClientRect();
+    const i = Math.round((e.clientX - box.left) / box.width * (t.pts.length - 1));
+    const p = t.pts[Math.max(0, Math.min(t.pts.length - 1, i))], px = t.x(t.pts.indexOf(p));
+    const g = document.getElementById("tcross");
+    g.style.display = "";
+    g.querySelector("line").setAttribute("x1", px); g.querySelector("line").setAttribute("x2", px);
+    g.querySelector("circle").setAttribute("cx", px); g.querySelector("circle").setAttribute("cy", t.y(p.wr));
+    return showTip({ v: pct(p.wr), l: [`${t.noun[0].toUpperCase() + t.noun.slice(1)} ${p.n}${p.date ? " · " + p.date : ""}`, p.won ? "Won this one" : "Lost this one"] }, e.clientX, e.clientY);
+  }
+  const el = e.target.closest && e.target.closest("[data-tip]");
+  if (!el) return hideTip();
+  showTip(JSON.parse(el.dataset.tip), e.clientX, e.clientY);
+});
+document.addEventListener("focusin", e => {
+  const el = e.target.closest && e.target.closest("[data-tip]");
+  if (!el) return hideTip();
+  const r = el.getBoundingClientRect();
+  showTip(JSON.parse(el.dataset.tip), r.left + r.width / 2, r.top);
+});
+document.addEventListener("scroll", hideTip, { passive: true });
+
+// ---- controls
+$("dataPage").addEventListener("click", e => {
+  const t = e.target;
+  if (t.dataset.vview) { const [id, mode] = t.dataset.vview.split("|"); D.views[id] = mode; drawData(); }
+  else if ("oppall" in t.dataset) { D.oppAll = !D.oppAll; drawData(); }
+  else if (t.dataset.unit) {
+    D.unit = t.dataset.unit;
+    document.querySelectorAll("[data-unit]").forEach(b => { b.classList.toggle("on", b === t); b.setAttribute("aria-checked", b === t); });
+    drawData();
+  } else {
+    const tr = t.closest("tr[data-fopp]");
+    if (tr) { $("fopp").value = tr.dataset.fopp; refreshData(); scrollTo({ top: 0, behavior: "smooth" }); }
+  }
+});
+$("dataPage").addEventListener("change", e => {
+  const t = e.target;
+  if (t.id === "twin") { D.window = +t.value; refreshData(); }
+  else if (t.dataset.vmin) { D.min[t.dataset.vmin] = +t.value; drawData(); }
+  else if (t.dataset.vsort) { D.sort[t.dataset.vsort] = t.value; drawData(); }
+});
+["fopp", "fmine", "ftheirs", "fstage", "frange"].forEach(id => $(id).onchange = refreshData);
+$("freset").onclick = () => { ["fopp", "fmine", "ftheirs", "fstage", "frange"].forEach(id => $(id).value = ""); refreshData(); };
+let resizeTimer;
+addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (view.mode === "data") drawData(); }, 150); });
+
+// ---- predictor
+const FACTOR_NAMES = { opp: "Opponent", mine: "Your character", theirs: "Their character", matchup: "Matchup", stage: "Stage", matchup_stage: "Matchup on stage" };
+const niceFactor = f => {
+  const i = f.indexOf(":");
+  return `${FACTOR_NAMES[f.slice(0, i)] || f.slice(0, i)}: ${f.slice(i + 1).replace(">", " vs ").replace("@", " on ")}`;
+};
+const recText = r => r ? `${r.wins}-${r.losses} (${pct(r.winrate)}, ${r.games} games)` : null;
+
+$("pgo").onclick = async () => {
+  const body = {
+    opp: $("popp").value || null, mine: $("pmine").value || null,
+    theirs: $("ptheirs").value || null, stage: $("pstage").value || null, best_of: +$("pbest").value,
+  };
+  const d = await api("/api/stats/predict", body);
+  if (!d.trained_on) { $("prediction").innerHTML = `<div class="dnote">No games to learn from yet.</div>`; return; }
+
+  const bars = d.scores.map(sc => {
+    const won = +sc.score[0] > +sc.score[2];
+    return `<div class="scorebar"><span class="name">${sc.score}</span>
+      <span class="track2"><span class="fill ${won ? "" : "loss"}" style="width:${(sc.p * 100).toFixed(1)}%"></span></span>
+      <span>${pct(sc.p)}</span></div>`;
+  }).join("");
+  const hist = [["Against this opponent", d.history.opponent], ["This matchup", d.history.matchup],
+                ["On this stage", d.history.stage], ["This matchup on this stage", d.history.matchup_on_stage]]
+    .filter(([, v]) => v).map(([k, v]) => `<tr><td>${k}<td>${recText(v)}</tr>`).join("");
+  const factors = d.factors.map(f =>
+    `<tr><td>${esc(niceFactor(f.name))}<td class="${f.weight >= 0 ? "good" : "bad"}">${f.weight >= 0 ? "▲ helps" : "▼ hurts"} (${f.weight > 0 ? "+" : ""}${f.weight})</tr>`).join("");
+  const quality = d.model
+    ? `Tested on your newest ${d.model.tested_on} games (after learning from the older ones), the model picked the winner ${pct(d.model.model_accuracy)} of the time, versus ${pct(d.model.baseline_accuracy)} for always guessing your usual result.`
+    : `Not enough games yet to test the model (it needs at least 40).`;
+
+  $("prediction").innerHTML = `
+    <div class="kpis">
+      <div class="kpi hero"><div class="lbl">Chance to win the set</div><div class="val">${pct(d.p_set)}</div></div>
+      <div class="kpi"><div class="lbl">${d.stage_mixed ? "Chance to win a game on " + esc($("pstage").value) : "Chance to win each game"}</div><div class="val">${pct(d.p_game)}</div></div>
+      ${d.stage_mixed ? `<div class="kpi"><div class="lbl">Chance to win a game on your usual stages</div><div class="val">${pct(d.p_rest)}</div></div>` : ""}
+    </div>
+    <div class="dgrid">
+      <section class="vcard"><div class="vhead"><div class="t"><h3>Likely scores</h3></div></div>${bars}${legendWL("You win the set", "You lose the set")}</section>
+      <section class="vcard">${hist ? `<div class="vhead"><div class="t"><h3>Your history here</h3></div></div><table class="vtable"><tbody>${hist}</tbody></table>` : ""}
+        ${factors ? `<div class="vhead" style="margin-top:.8rem"><div class="t"><h3>What moved the estimate</h3></div></div><table class="vtable"><tbody>${factors}</tbody></table>` : ""}</section>
+    </div>
+    <p class="muted" style="font-size:.85rem">${quality} Learned from ${d.trained_on} games. ${d.stage_mixed ? "The stage you picked is used for game 1 only; the rest of the set uses your average over the stages you usually play. " : "Every game in the set is given the same win chance. "}It assumes games don't affect each other, so treat it as a rough guide.</p>`;
+};
+
+// ---------- explorer (dropdowns, no SQL) ----------
+let EX = null;                                      // options, loaded once
+const EX_GROUPS = [["none", "Games (a list)"], ["opponent", "By opponent"], ["their_char", "By opponent character"], ["my_char", "By my character"],
+  ["matchup", "By matchup"], ["stage", "By stage"], ["event", "By event"], ["month", "By month"], ["set", "By set"]];
+async function exEnsureOptions() {
+  if (EX) return;
+  EX = await get("/api/explore/options");
+  const me = EX.players.find(p => p.is_me);
+  $("exPersp").innerHTML = (me ? `<option value="me">Me (${esc(me.name)})</option>` : `<option value="me">Me</option>`) +
+    EX.players.filter(p => !p.is_me).map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join("") + `<option value="any">Anyone</option>`;
+  $("exGroup").innerHTML = EX_GROUPS.map(([v, t]) => `<option value="${v}">${t}</option>`).join("");
+  dFill("exOpp", EX.names, "Any opponent");
+  dFill("exMine", EX.characters, "Any of my characters");
+  dFill("exTheirs", EX.characters, "Any opponent character");
+  dFill("exStage", EX.stages, "Any stage");
+  dFill("exEvent", EX.events, "Any event");
+  exSortOptions();
+}
+let exWasList = true;
+function exSortOptions() {
+  const list = $("exGroup").value === "none";
+  const keep = list === exWasList ? $("exSort").value : null;     // switching list <-> groups resets the sort
+  exWasList = list;
+  const opts = list ? [["recent", "Newest first"], ["oldest", "Oldest first"]]
+    : [["games", "Most games"], ["winrate", "Best winrate"], ["recent", "Most recent"], ["name", "Name"]];
+  $("exSort").innerHTML = opts.map(([v, t]) => `<option value="${v}">${t}</option>`).join("");
+  $("exSort").value = opts.some(([v]) => v === keep) ? keep : opts[0][0];
+  const any = $("exPersp").value === "any";             // no "your side" when looking at anyone
+  $("exMine").style.display = $("exResult").style.display = any ? "none" : "";
+  $("exOpp").options[0].textContent = any ? "Anyone in the game" : "Any opponent";
+  $("exTheirs").options[0].textContent = any ? "Any character in the game" : "Any opponent character";
+}
+function exBody() {
+  const num = id => $(id).value === "" ? null : +$(id).value;
+  const any = $("exPersp").value === "any";
+  return {
+    perspective: $("exPersp").value, group_by: $("exGroup").value, sort: $("exSort").value, page: view.page || 1,
+    filters: {
+      opponent: $("exOpp").value || null, my_char: any ? null : $("exMine").value || null, their_char: $("exTheirs").value || null,
+      stage: $("exStage").value || null, event: $("exEvent").value || null, result: any ? null : $("exResult").value || null,
+      in_set: $("exInSet").value || null, has_video: $("exVideo").checked,
+      date_from: $("exFrom").value || null, date_to: $("exTo").value || null, min_minutes: num("exMinM"), max_minutes: num("exMaxM"),
+    },
+  };
+}
+const EX_INPUTS = ["exPersp", "exGroup", "exSort", "exOpp", "exMine", "exTheirs", "exStage", "exEvent", "exResult", "exInSet", "exVideo", "exFrom", "exTo", "exMinM", "exMaxM"];
+EX_INPUTS.forEach(id => $(id).addEventListener("change", () => {
+  if (id === "exGroup" || id === "exPersp") exSortOptions();
+  view.page = 1;
+  render();
+}));
+$("exReset").onclick = () => {
+  EX_INPUTS.forEach(id => { const el = $(id); if (el.type === "checkbox") el.checked = false; else if (el.tagName === "SELECT") el.selectedIndex = 0; else el.value = ""; });
+  exSortOptions();
+  view.page = 1;
+  render();
+};
+function exSummary(s, persp) {
+  const parts = [plural(s.games, "game")];
+  if (persp && s.wins != null && s.wins + s.losses) parts.push(`${s.wins}–${s.losses} (${pct(s.winrate)})`);
+  if (s.sets) parts.push(plural(s.sets, "set"));
+  if (s.avg_seconds) parts.push(`average ${fmtT(Math.round(s.avg_seconds))}`);
+  if (s.last) parts.push(`last ${s.last}`);
+  return parts.join(" · ");
+}
+function exDrill(drill) {
+  const set = (id, v) => { if (v !== undefined) $(id).value = v; };
+  set("exOpp", drill.opponent); set("exTheirs", drill.their_char); set("exMine", drill.my_char);
+  set("exStage", drill.stage); set("exEvent", drill.event); set("exFrom", drill.date_from); set("exTo", drill.date_to);
+  $("exGroup").value = "none";
+  exSortOptions();
+  view.page = 1;
+  render();
+}
 
 render();
 </script>

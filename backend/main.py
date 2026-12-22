@@ -1,18 +1,20 @@
-import hashlib, json, os, re, secrets, shutil, tempfile, zipfile
+from collections import defaultdict
+import hashlib, json, unicodedata, os, re, secrets, shutil, tempfile, time, zipfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import parse_qsl
 import httpx
 from fastapi import FastAPI, UploadFile, File, Depends, HTTPException, Response, Form, Request
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from sqlalchemy import select, func, delete, update, create_engine, text
+from sqlalchemy import select, func, delete, update, create_engine, text, case
 from sqlalchemy.orm import aliased, selectinload
 from starlette.background import BackgroundTask
-from db import Session, Game, GamePlayer, GameSet, Player, Folder, FolderItem, Share, ShareItem
-from parse import parse_slp
-
+from db import Session, Game, GamePlayer, GameSet, Player, Folder, FolderItem, Share, ShareItem, VideoMark
+from parse import failure_reason, is_empty_replay, parse_slp
+from stats_api import router as stats_router
+from videos_api import router as videos_router
 
 # Locally this resolves to <project>/data/slp; in Docker (/app/main.py) it's /data/slp
 UPLOAD_DIR = Path(__file__).resolve().parent.parent / "data" / "slp"
@@ -39,6 +41,7 @@ def game_out(g: Game):
             {
                 "port": p.port,
                 "character": p.character,
+                "costume": p.costume,
                 "tag": p.tag,
                 "code": p.connect_code,
                 "stocks": p.stocks_left,
@@ -51,7 +54,7 @@ def game_out(g: Game):
     }
 
 @app.post("/api/upload")
-def upload(file: UploadFile = File(...), db=Depends(get_db)):
+def upload(file: UploadFile = File(...), skip_empty: bool = Form(False), db=Depends(get_db)):
     data = file.file.read()
     file_hash = hashlib.sha256(data).hexdigest()
 
@@ -63,8 +66,12 @@ def upload(file: UploadFile = File(...), db=Depends(get_db)):
     try:
         info = parse_slp(str(dest))
     except Exception as e:
+        empty = is_empty_replay(str(dest), e)
+        reason = failure_reason(str(dest), e)
         dest.unlink()
-        return {"filename": file.filename, "status": "failed", "error": repr(e)}
+        if skip_empty and empty:
+            return {"filename": file.filename, "status": "skipped", "error": reason}
+        return {"filename": file.filename, "status": "failed", "error": reason}
 
     game = Game(
         filename=file.filename,
@@ -435,16 +442,21 @@ class IdsIn(BaseModel):
 @app.post("/api/games/delete")
 def delete_games(body: IdsIn, db=Depends(get_db)):
     """Permanently removes games, their saved .slp files, and any folder shortcuts to them."""
-    removed = 0
-    for g in db.scalars(select(Game).where(Game.id.in_(body.ids))):
+    return {"deleted": remove_games(db, select(Game).where(Game.id.in_(body.ids)))}
+
+
+def remove_games(db, query):
+    removed = []
+    for g in db.scalars(query):
         path = Path(g.file_path).resolve()
         if UPLOAD_DIR.resolve() in path.parents and path.exists():  # never touch files outside data/slp
             path.unlink()
+        removed.append(g.id)
         db.delete(g)  # player rows go with it (cascade)
-        removed += 1
-    db.execute(delete(FolderItem).where(FolderItem.kind == "game", FolderItem.item_id.in_(body.ids)))
+    if removed:
+        db.execute(delete(FolderItem).where(FolderItem.kind == "game", FolderItem.item_id.in_(removed)))
     db.commit()
-    return {"deleted": removed}
+    return len(removed)
 
 
 @app.delete("/api/sets/{set_id}")
@@ -830,101 +842,140 @@ def share_game(token: str, game_id: int, db=Depends(get_db)):
 
 # ================================================================ tournament zip import
 
-MAX_ZIP_FILES = 2000
-MAX_ZIP_BYTES = 3 * 1024 ** 3
+# Replays are unpacked one at a time and deleted after parsing, so these only guard against
+# absurd archives (zip bombs); override with env vars if a single event is bigger still.
+MAX_ZIP_FILES = int(os.environ.get("MAX_ZIP_FILES", 20000))
+MAX_ZIP_BYTES = int(os.environ.get("MAX_ZIP_GB", 50)) * 1024 ** 3
 
 
-def match_port(info, tags, chars):
-    """Port of the player that matches your tag (first choice) or character, else None."""
+def plays_as(p, chars, costumes):
+    """Is this slot on one of your characters, in one of your colors for it (any color if none were picked)?"""
+    char = (p["character"] or "").lower()
+    if char not in chars:
+        return False
+    colors = costumes.get(char)
+    return not colors or p.get("costume") in colors
+
+
+def match_port(info, tags, chars, costumes=None):
+    """Port of the player who is you in this game, else None.
+
+    With a tag: the player whose tag (or connect code) is exactly one of yours; if you also picked
+    characters/colors, that player must be playing one of them. Characters never pull in untagged
+    players then, otherwise every game with, say, a Falco in it would count as yours.
+    Without a tag: the first player on one of your characters (and colors).
+    """
+    costumes = costumes or {}
     for p in info["players"]:
-        tag, code = (p["tag"] or "").lower(), (p["connect_code"] or "").lower()
-        if any(t in tag or t in code for t in tags):
+        if tags:
+            tag = (p["tag"] or "").casefold()
+            code = (p["connect_code"] or "").casefold()
+            if not (tag in tags or code in tags or code.split("#")[0] in tags):
+                continue
+            if chars and not plays_as(p, chars, costumes):
+                continue
             return p["port"]
-    for p in info["players"]:
-        if (p["character"] or "").lower() in chars:
+        elif plays_as(p, chars, costumes):
             return p["port"]
     return None
 
 
-@app.post("/api/import-zip")
-def import_zip(file: UploadFile = File(...), tags: str = Form(""), characters: str = Form(""),
-               import_all: bool = Form(False), db=Depends(get_db)):
-    my_tags = [t.strip().lower() for t in tags.split(",") if t.strip()]
-    my_chars = [c.strip().lower() for c in characters.split(",") if c.strip()]
-    if not my_tags and not my_chars and not import_all:               
-        raise HTTPException(400, "enter your tag or your character, or import every set") 
+def zip_members(zf):
+    return [m for m in zf.infolist()
+            if not m.is_dir() and m.filename.lower().endswith(".slp") and "__MACOSX" not in m.filename]
 
-    stats = {"scanned": 0, "failed": 0, "added": 0, "duplicates": 0}
-    groups_out, games_out = [], []
 
-    with tempfile.TemporaryDirectory() as tmp:
-        zpath = os.path.join(tmp, "upload.zip")
-        with open(zpath, "wb") as fh:
-            shutil.copyfileobj(file.file, fh)
-        try:
-            zf = zipfile.ZipFile(zpath)
-        except zipfile.BadZipFile:
-            raise HTTPException(400, "that is not a valid zip file")
+def run_zip_import(db, zpath, tmp, my_tags, my_chars, my_costumes, import_all, skip_empty):
+    """Import a tournament zip, yielding progress events as it goes; the last one is {"type": "done", ...}."""
+    stats = {"scanned": 0, "failed": 0, "skipped": 0, "added": 0, "duplicates": 0}
+    groups_out, games_out, failures = [], [], []
 
-        with zf:
-            members = [m for m in zf.infolist()
-                       if not m.is_dir() and m.filename.lower().endswith(".slp") and "__MACOSX" not in m.filename]
-            if len(members) > MAX_ZIP_FILES or sum(m.file_size for m in members) > MAX_ZIP_BYTES:
-                raise HTTPException(400, "that zip is too large")
-            parsed = []
-            for n, m in enumerate(members):
-                path = os.path.join(tmp, f"{n}.slp")
-                with zf.open(m) as src, open(path, "wb") as dst:
-                    shutil.copyfileobj(src, dst)
-                stats["scanned"] += 1
-                try:
-                    info = parse_slp(path)
-                except Exception:
+    with zipfile.ZipFile(zpath) as zf:
+        members = zip_members(zf)
+        n_total = len(members)
+        yield {"type": "progress", "stage": "reading", "done": 0, "total": n_total}
+        parsed = []
+        path = os.path.join(tmp, "current.slp")             # one replay on disk at a time
+        last_report = time.monotonic()
+        for m in members:
+            hasher = hashlib.sha256()
+            with zf.open(m) as src, open(path, "wb") as dst:
+                for chunk in iter(lambda: src.read(1 << 20), b""):
+                    hasher.update(chunk)
+                    dst.write(chunk)
+            stats["scanned"] += 1
+            try:
+                info = parse_slp(path)
+            except Exception as e:
+                if skip_empty and is_empty_replay(path, e):
+                    stats["skipped"] += 1
+                else:
                     stats["failed"] += 1
-                    continue
-                parsed.append({"name": os.path.basename(m.filename), "path": path, "info": info,
-                               "mine": match_port(info, my_tags, my_chars)})
+                    failures.append({"filename": m.filename, "reason": failure_reason(path, e)})
+                info = None
+            finally:
+                os.unlink(path)
+            if info:
+                parsed.append({"name": os.path.basename(m.filename), "member": m, "hash": hasher.hexdigest(),
+                               "info": info, "mine": match_port(info, my_tags, my_chars, my_costumes)})
+            now = time.monotonic()
+            if now - last_report >= 0.25 or stats["scanned"] == n_total:
+                last_report = now
+                yield {"type": "progress", "stage": "reading", "done": stats["scanned"], "total": n_total,
+                       "failed": stats["failed"], "skipped": stats["skipped"]}
 
-        def pkey(p):
-            return (p["tag"] or p["connect_code"] or "c:" + str(p["character"])).lower()
+    yield {"type": "progress", "stage": "grouping", "games": len(parsed)}
 
-        parsed.sort(key=lambda x: x["info"]["played_at"] or datetime.min.replace(tzinfo=timezone.utc))
-        groups, latest = [], {}
-        for it in parsed:
-            key = frozenset(pkey(p) for p in it["info"]["players"])
-            when = it["info"]["played_at"]
-            g = latest.get(key)
-            if g and when and g["last"] and (when - g["last"]) <= timedelta(minutes=30):
-                g["items"].append(it)
-                g["last"] = when
-            else:
-                g = {"items": [it], "last": when}
-                groups.append(g)
-                latest[key] = g
+    def pkey(p):
+        return (p["tag"] or p["connect_code"] or "c:" + str(p["character"])).lower()
 
-        for g in groups:
-            if not any(it["mine"] for it in g["items"]):
-                continue
+    parsed.sort(key=lambda x: x["info"]["played_at"] or datetime.min.replace(tzinfo=timezone.utc))
+    groups, latest = [], {}
+    for it in parsed:
+        key = frozenset(pkey(p) for p in it["info"]["players"])
+        when = it["info"]["played_at"]
+        g = latest.get(key)
+        if g and when and g["last"] and (when - g["last"]) <= timedelta(minutes=30):
+            g["items"].append(it)
+            g["last"] = when
+        else:
+            g = {"items": [it], "last": when}
+            groups.append(g)
+            latest[key] = g
+
+    keep = [g for g in groups if import_all or any(it["mine"] for it in g["items"])]
+    n_games = sum(len(g["items"]) for g in keep)
+    yield {"type": "progress", "stage": "saving", "done": 0, "total": n_games,
+           "sets": len(keep), "all_sets": len(groups)}
+    saved, last_report = 0, time.monotonic()
+    with zipfile.ZipFile(zpath) as zr:
+        for g in keep:
             mine_by_id, ids = {}, []
             for it in g["items"]:
-                with open(it["path"], "rb") as fh:
-                    file_hash = hashlib.sha256(fh.read()).hexdigest()
+                saved += 1
+                file_hash = it["hash"]
                 if db.scalar(select(Game.id).where(Game.file_hash == file_hash)):
                     stats["duplicates"] += 1
-                    continue
-                dest = UPLOAD_DIR / f"{file_hash}.slp"
-                shutil.copyfile(it["path"], dest)
-                info = it["info"]
-                game = Game(
-                    filename=it["name"], file_path=str(dest), file_hash=file_hash, stage=info["stage"],
-                    played_at=info["played_at"], duration_frames=info["duration_frames"],
-                    end_method=info["end_method"], players=[GamePlayer(**p) for p in info["players"]],
-                )
-                db.add(game)
-                db.flush()
-                ids.append(game.id)
-                mine_by_id[game.id] = it["mine"]
-                stats["added"] += 1
+                else:
+                    dest = UPLOAD_DIR / f"{file_hash}.slp"
+                    with zr.open(it["member"]) as src, open(dest, "wb") as dst:
+                        shutil.copyfileobj(src, dst)
+                    info = it["info"]
+                    game = Game(
+                        filename=it["name"], file_path=str(dest), file_hash=file_hash, stage=info["stage"],
+                        played_at=info["played_at"], duration_frames=info["duration_frames"],
+                        end_method=info["end_method"], players=[GamePlayer(**p) for p in info["players"]],
+                    )
+                    db.add(game)
+                    db.flush()
+                    ids.append(game.id)
+                    mine_by_id[game.id] = it["mine"]
+                    stats["added"] += 1
+                now = time.monotonic()
+                if now - last_report >= 0.25:
+                    last_report = now
+                    yield {"type": "progress", "stage": "saving", "done": saved, "total": n_games,
+                           "sets": len(keep), "all_sets": len(groups)}
             if not ids:
                 continue
 
@@ -937,9 +988,59 @@ def import_zip(file: UploadFile = File(...), tags: str = Form(""), characters: s
             })
             for gid in ids:
                 games_out.append({"id": gid, "group": gi, "mine_port": mine_by_id.get(gid)})
-        db.commit()
+    db.commit()
 
-    return {**stats, "groups": groups_out, "games": games_out}
+    yield {"type": "done", **stats, "failures": failures, "groups": groups_out, "games": games_out}
+
+
+@app.post("/api/import-zip")
+def import_zip(file: UploadFile = File(...), tags: str = Form(""), characters: str = Form(""),
+               costumes: str = Form(""), import_all: bool = Form(False), skip_empty: bool = Form(False)):
+    """Streams newline-delimited JSON: progress events while it works, then one "done" (or "error") event.
+
+    costumes: optional JSON {"Falco": [0, 1]} of costume indexes per character; a character with none
+    listed matches in any color.
+    """
+    my_tags = [unicodedata.normalize("NFKC", t).strip().casefold() for t in tags.split(",") if t.strip()]
+    my_chars = [c.strip().lower() for c in characters.split(",") if c.strip()]
+    try:
+        my_costumes = {k.strip().lower(): {int(i) for i in v} for k, v in json.loads(costumes or "{}").items() if v}
+    except (ValueError, TypeError, AttributeError):
+        raise HTTPException(400, "costumes must be JSON like {\"Falco\": [0, 1]}")
+    if not my_tags and not my_chars and not import_all:
+        raise HTTPException(400, "enter your tag or your character, or import every set")
+
+    # Copy the upload and check the zip before streaming, so these errors still come back as plain HTTP errors.
+    tmp = tempfile.mkdtemp()
+    try:
+        zpath = os.path.join(tmp, "upload.zip")
+        with open(zpath, "wb") as fh:
+            shutil.copyfileobj(file.file, fh)
+        try:
+            with zipfile.ZipFile(zpath) as zf:
+                members = zip_members(zf)
+        except zipfile.BadZipFile:
+            raise HTTPException(400, "that is not a valid zip file")
+        total = sum(m.file_size for m in members)
+        if len(members) > MAX_ZIP_FILES or total > MAX_ZIP_BYTES:
+            raise HTTPException(400, f"that zip is too large ({len(members)} replays, {total / 1024 ** 3:.1f} GB "
+                                     f"unpacked; the limit is {MAX_ZIP_FILES} replays / {MAX_ZIP_BYTES // 1024 ** 3} GB)")
+    except BaseException:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
+
+    def events():
+        try:
+            with Session() as db:                           # its own session: the request's is gone by now
+                for ev in run_zip_import(db, zpath, tmp, my_tags, my_chars, my_costumes, import_all, skip_empty):
+                    yield json.dumps(ev, default=str) + "\n"
+        except Exception as e:
+            yield json.dumps({"type": "error", "detail": f"import failed: {e}"}) + "\n"
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    return StreamingResponse(events(), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 @app.post("/api/players/{pid}/me")
 def mark_me(pid: int, db=Depends(get_db)):
     p = db.get(Player, pid)
@@ -961,7 +1062,7 @@ def library_sub(char, opp, event, player_id=None):
     base = (
         select(Game.id.label("gid"), Game.played_at.label("ts"), other.character.label("ochar"),
                other_name.label("oname"), event_name.label("ev"), GameSet.event_url.label("url"),
-               other.player_id.label("opid"))
+               other.player_id.label("opid"), me.won.label("won"))
         .select_from(Game)
         .join(me, me.game_id == Game.id)
         .join(me_p, (me_p.id == me.player_id) & mine)                      # the player's side
@@ -986,6 +1087,7 @@ def library_contents(db, char, opp, event, player_id=None):
         select(Game).options(selectinload(Game.players).selectinload(GamePlayer.player),
                              selectinload(Game.set).selectinload(GameSet.games))
         .where(Game.id.in_(ids)))}
+    won = dict(db.execute(select(sub.c.gid, sub.c.won)).all())     # this player's result in each game
     sets, loose, seen = [], [], set()
     for gid in ids:
         g = found.get(gid)
@@ -997,7 +1099,9 @@ def library_contents(db, char, opp, event, player_id=None):
             seen.add(g.set_id)
             sets.append({"id": g.set.id, "label": g.set.label, "event": g.set.event,
                          "event_url": g.set.event_url, "played_on": g.set.played_on,
-                         "games": len(g.set.games)})
+                         "games": len(g.set.games),
+                         "wins": sum(won.get(x.id) is True for x in g.set.games),
+                         "losses": sum(won.get(x.id) is False for x in g.set.games)})
     return {"sets": sets, "games": loose}
 
 
@@ -1015,13 +1119,15 @@ def library(char: str | None = None, opp: str | None = None, event: str | None =
     key, level = (sub.c.ochar, "chars") if not char else (sub.c.oname, "players") if not opp else (sub.c.ev, "events")
     count = func.count(func.distinct(sub.c.gid))
     latest = func.max(sub.c.ts)
+    wins = func.count(func.distinct(case((sub.c.won.is_(True), sub.c.gid))))
+    losses = func.count(func.distinct(case((sub.c.won.is_(False), sub.c.gid))))
     rows = db.execute(
-        select(key, count, latest, func.max(sub.c.url), func.max(sub.c.opid)).group_by(key)
+        select(key, count, latest, func.max(sub.c.url), func.max(sub.c.opid), wins, losses).group_by(key)
         .order_by(latest.desc().nullslast() if level == "events" else count.desc())
     ).all()
     return {"level": level, "has_me": has_me, "sets": [], "games": [],
-            "items": [{"name": n, "count": c, "last": ts, "url": u, "player_id": pid}
-                         for n, c, ts, u, pid in rows]}
+            "items": [{"name": n, "count": c, "last": ts, "url": u, "player_id": pid, "wins": w, "losses": l}
+                      for n, c, ts, u, pid, w, l in rows]}
 
 
 @app.get("/api/library/contents")
@@ -1097,6 +1203,12 @@ def pipeline(page: int = 1, per_page: int = 20, db=Depends(get_db)):
     return {"groups": out, "total_groups": len(groups), "total_games": len(games)}
 
 
+@app.post("/api/pipeline/clear")
+def pipeline_clear(db=Depends(get_db)):
+    """Deletes every game waiting in To review (games not in a set), with their .slp files."""
+    return {"deleted": remove_games(db, select(Game).where(Game.set_id.is_(None)))}
+
+
 @app.get("/api/pipeline/count")
 def pipeline_count(db=Depends(get_db)):
     n = db.scalar(select(func.count()).select_from(Game).where(Game.set_id.is_(None)))
@@ -1151,4 +1263,193 @@ def edit_event(body: EventPatch, db=Depends(get_db)):
     return {"updated": len(sets)}
 
 
+
+# ================================================================ explorer (dropdowns, no SQL)
+
+class ExploreFilters(BaseModel):
+    opponent: str | None = None        # the other side's player (perspective) / anyone in the game ("any")
+    my_char: str | None = None
+    their_char: str | None = None      # "any": a character anyone played
+    stage: str | None = None
+    event: str | None = None
+    result: str | None = None          # "won" | "lost"
+    in_set: str | None = None          # "yes" | "no"
+    has_video: bool = False
+    date_from: str | None = None       # YYYY-MM-DD
+    date_to: str | None = None
+    min_minutes: float | None = None
+    max_minutes: float | None = None
+
+
+class ExploreIn(BaseModel):
+    perspective: str = "me"            # "me", a player id, or "any"
+    filters: ExploreFilters = ExploreFilters()
+    group_by: str = "none"
+    sort: str = "recent"               # recent | games | winrate | name
+    page: int = 1
+
+
+PAGE = 50
+EXPLORE_GROUPS = {"none", "opponent", "their_char", "my_char", "matchup", "stage", "event", "month", "set"}
+
+
+def explore_rows(db, body: ExploreIn):
+    """One row per game: (game, your slot, their slot, date). Slots are None when looking at "any" player."""
+    from stats_api import norm, sane
+    games = db.scalars(select(Game).options(selectinload(Game.players).selectinload(GamePlayer.player),
+                                            selectinload(Game.set))).all()
+    persp = body.perspective
+    pid = int(persp) if persp.isdigit() else None
+    f = body.filters
+    video_ids = set(db.scalars(select(VideoMark.game_id).where(VideoMark.game_id.is_not(None)))) if f.has_video else None
+    d_from = datetime.fromisoformat(f.date_from).replace(tzinfo=timezone.utc) if f.date_from else None
+    d_to = datetime.fromisoformat(f.date_to).replace(tzinfo=timezone.utc) + timedelta(days=1) if f.date_to else None
+    char = lambda p: norm(p.character)
+
+    out = []
+    for g in games:
+        me = opp = None
+        if persp != "any":
+            mine = [p for p in g.players if p.player and (p.player.id == pid if pid else p.player.is_me)]
+            if not mine:
+                continue
+            me = mine[0]
+            others = [p for p in g.players if p is not me and p.port != me.port]
+            opp = others[0] if others else None
+        when = sane(g.set.played_on if g.set and g.set.played_on else None) or sane(g.played_at)
+        names = {slot_name(p) for p in g.players}
+        chars = {char(p) for p in g.players}
+        if f.opponent:
+            if opp:
+                ok = slot_name(opp) == f.opponent
+            else:
+                ok = persp == "any" and f.opponent in names
+            if not ok:
+                continue
+        if f.my_char and (not me or char(me) != f.my_char):
+            continue
+        if f.their_char and ((char(opp) != f.their_char) if opp else f.their_char not in chars):
+            continue
+        if f.stage and g.stage != f.stage:
+            continue
+        if f.event and (g.set.event if g.set else None) != f.event:
+            continue
+        if f.result in ("won", "lost") and (not me or me.won is None or me.won != (f.result == "won")):
+            continue
+        if (f.in_set == "yes" and not g.set_id) or (f.in_set == "no" and g.set_id):
+            continue
+        if video_ids is not None and g.id not in video_ids:
+            continue
+        if (d_from and (not when or when < d_from)) or (d_to and (not when or when >= d_to)):
+            continue
+        mins = g.duration_frames / 3600 if g.duration_frames else None
+        if f.min_minutes is not None and (mins is None or mins < f.min_minutes):
+            continue
+        if f.max_minutes is not None and (mins is None or mins > f.max_minutes):
+            continue
+        out.append((g, me, opp, when))
+    return out
+
+
+@app.get("/api/explore/options")
+def explore_options(db=Depends(get_db)):
+    from stats_api import norm
+    players = db.scalars(select(Player).order_by(Player.is_me.desc(), Player.name)).all()
+    used = {p.player_id for p in db.scalars(select(GamePlayer).where(GamePlayer.player_id.is_not(None)))}
+    names = sorted({slot_name(p) for p in db.scalars(select(GamePlayer).options(selectinload(GamePlayer.player)))},
+                   key=str.lower)
+    return {
+        "players": [{"id": p.id, "name": p.name, "is_me": p.is_me} for p in players if p.id in used],
+        "names": names,
+        "characters": sorted({norm(c) for c in db.scalars(select(GamePlayer.character).distinct()) if c}),
+        "stages": sorted(s for s in db.scalars(select(Game.stage).distinct()) if s),
+        "events": sorted(e for e in db.scalars(select(GameSet.event).distinct()) if e),
+    }
+
+
+@app.post("/api/explore")
+def explore(body: ExploreIn, db=Depends(get_db)):
+    from stats_api import norm
+    if body.group_by not in EXPLORE_GROUPS:
+        raise HTTPException(400, "unknown group")
+    rows = explore_rows(db, body)
+    persp = body.perspective != "any"
+
+    if body.group_by == "none":
+        rows.sort(key=lambda r: (r[3] is not None, r[3] or datetime.min.replace(tzinfo=timezone.utc), r[0].id),
+                  reverse=body.sort != "oldest")
+        page = max(body.page, 1)
+        chunk = rows[(page - 1) * PAGE: page * PAGE]
+        return {"mode": "games", "total": len(rows), "page": page, "per_page": PAGE,
+                "games": [game_out(g) for g, *_ in chunk],
+                "summary": summarize([r for r in rows], persp)}
+
+    def keys(g, me, opp, when):
+        gb = body.group_by
+        if gb == "opponent":
+            return [(slot_name(opp),)] if opp else [(slot_name(p),) for p in g.players]
+        if gb == "their_char":
+            return [(norm(opp.character),)] if opp else list({(norm(p.character),) for p in g.players})
+        if gb == "my_char":
+            return [(norm(me.character),)] if me else []
+        if gb == "matchup":
+            return [(norm(me.character), norm(opp.character))] if me and opp else []
+        if gb == "stage":
+            return [(g.stage,)] if g.stage else []
+        if gb == "event":
+            return [(g.set.event if g.set and g.set.event else "No event",)]
+        if gb == "month":
+            return [(when.strftime("%Y-%m") if when else "Unknown date",)]
+        if gb == "set":
+            return [(g.set.id, g.set.label)] if g.set else []
+        return []
+
+    groups = defaultdict(list)
+    pids = {}                                      # opponent groups: the player behind a name, for renaming
+    for r in rows:
+        for k in keys(*r):
+            groups[k].append(r)
+        if body.group_by == "opponent":
+            for p in ([r[2]] if r[2] else r[0].players):
+                if p.player_id:
+                    pids.setdefault((slot_name(p),), p.player_id)
+    out = []
+    for k, items in groups.items():
+        sm = summarize(items, persp)
+        gb = body.group_by
+        label = " vs ".join(k) if gb == "matchup" else (k[1] if gb == "set" else k[0])
+        drill = ({"opponent": k[0]} if gb == "opponent" else {"their_char": k[0]} if gb == "their_char"
+                 else {"my_char": k[0]} if gb == "my_char" else {"my_char": k[0], "their_char": k[1]} if gb == "matchup"
+                 else {"stage": k[0]} if gb == "stage" else {"event": k[0]} if gb == "event" and k[0] != "No event"
+                 else {"date_from": k[0] + "-01", "date_to": month_end(k[0])} if gb == "month" and k[0] != "Unknown date"
+                 else {})
+        out.append({"label": label, "set_id": k[0] if gb == "set" else None, "player_id": pids.get(k),
+                    "drill": drill, **sm})
+    sort = body.sort
+    out.sort(key=(lambda r: (-(r["winrate"] if r["winrate"] is not None else -1), -r["games"])) if sort == "winrate"
+             else (lambda r: str(r["label"]).lower()) if sort == "name"
+             else (lambda r: (r["last"] or "")) if sort == "recent"
+             else (lambda r: -r["games"]), reverse=sort == "recent")
+    return {"mode": "groups", "total": len(out), "groups": out[:500], "summary": summarize(rows, persp)}
+
+
+def month_end(ym):
+    y, m = map(int, ym.split("-"))
+    nxt = datetime(y + (m == 12), m % 12 + 1, 1)
+    return (nxt - timedelta(days=1)).date().isoformat()
+
+
+def summarize(rows, persp):
+    decided = [me.won for _, me, _, _ in rows if me and me.won is not None] if persp else []
+    wins = sum(1 for w in decided if w)
+    frames = [g.duration_frames for g, *_ in rows if g.duration_frames]
+    dates = [w for *_, w in rows if w]
+    return {"games": len(rows), "wins": wins if persp else None, "losses": len(decided) - wins if persp else None,
+            "winrate": wins / len(decided) if decided else None,
+            "avg_seconds": sum(frames) / len(frames) / 60 if frames else None,
+            "sets": len({g.set_id for g, *_ in rows if g.set_id}),
+            "last": max(dates).date().isoformat() if dates else None}
+
+app.include_router(stats_router)
+app.include_router(videos_router)
 app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")

@@ -1,0 +1,255 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slippi Replay Hub - Data</title>
+<style>
+  :root { --bg:#ffffff; --surface:#f6f7f9; --fg:#1b1b1b; --muted:#6b7280; --line:#d9dce1; --accent:#3b6fd4; --accent-fg:#ffffff; --good:#2f9e5b; --bad:#d4543b; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#131417; --surface:#1c1e22; --fg:#e8e8e8; --muted:#9aa0aa; --line:#2e3138; --accent:#6b94ee; --accent-fg:#101114; --good:#4cc283; --bad:#ee7a62; }
+  }
+  * { box-sizing: border-box; }
+  body { background:var(--bg); color:var(--fg); font:15px/1.45 system-ui, -apple-system, sans-serif; max-width:1000px; margin:0 auto; padding:1.5rem 1rem 4rem; }
+  h1 { font-size:1.4rem; margin:0 0 1rem; }
+  h2 { font-size:1.15rem; margin:2rem 0 .6rem; }
+  .muted { color:var(--muted); }
+  input, select, button { font:inherit; color:var(--fg); background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:.4rem .65rem; }
+  input:focus, select:focus { outline:2px solid var(--accent); outline-offset:-1px; }
+  button { cursor:pointer; } button:hover { background:var(--surface); }
+  button.primary { background:var(--accent); border-color:var(--accent); color:var(--accent-fg); }
+  button.on { background:var(--accent); border-color:var(--accent); color:var(--accent-fg); }
+  a.link { color:var(--accent); cursor:pointer; text-decoration:none; } a.link:hover { text-decoration:underline; }
+  #topnav { display:flex; gap:1.2rem; padding:.6rem 0; margin:0 0 .8rem; border-bottom:1px solid var(--line); }
+  #topnav a.active { color:var(--fg); font-weight:600; border-bottom:2px solid var(--accent); padding-bottom:.55rem; margin-bottom:-.7rem; }
+  .panel { background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:.8rem; margin-bottom:.8rem; display:flex; flex-wrap:wrap; gap:.5rem; align-items:center; }
+  .panel label { display:flex; align-items:center; gap:.3rem; color:var(--muted); }
+  .cards { display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:.8rem; margin:.8rem 0; }
+  .card { background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:.8rem 1rem; }
+  .card .big { font-size:1.8rem; font-weight:600; line-height:1.2; }
+  .chartbox { margin:.8rem 0 1.2rem; }
+  .chart { width:100%; height:auto; }
+  .chart .line { fill:none; stroke:var(--accent); stroke-width:2; }
+  .chart .grid { stroke:var(--line); stroke-width:1; }
+  .chart .axis { fill:var(--muted); font-size:11px; }
+  .chart circle { fill:var(--accent); }
+  .chart .bar { fill:var(--accent); opacity:.85; }
+  table { width:100%; border-collapse:collapse; }
+  th { text-align:left; font-weight:500; font-size:.8rem; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; padding:.4rem .5rem; border-bottom:1px solid var(--line); }
+  td { padding:.55rem .5rem; border-bottom:1px solid var(--line); }
+  tbody tr[data-f] { cursor:pointer; } tbody tr[data-f]:hover { background:var(--surface); }
+  .scorebar { display:flex; align-items:center; gap:.6rem; margin:.25rem 0; }
+  .scorebar .name { width:3rem; font-variant-numeric:tabular-nums; }
+  .scorebar .track { flex:1; height:14px; background:var(--surface); border:1px solid var(--line); border-radius:4px; overflow:hidden; }
+  .scorebar .fill { height:100%; background:var(--accent); }
+  .scorebar .fill.loss { background:var(--bad); }
+  .good { color:var(--good); } .bad { color:var(--bad); }
+  #empty { display:none; }
+</style>
+
+<h1>Slippi Replay Hub</h1>
+<nav id="topnav"><a class="link" href="/">My Hub</a><a class="link active">Data</a></nav>
+
+<div id="empty" class="panel">No games found for you yet. On My Hub, choose which player is you ("That's me"), and type your player name for your side when adding games to sets.</div>
+
+<h2 id="explorer">Explorer</h2>
+<div class="muted">Pick any combination: a player, characters, a stage. The numbers and graphs update as you choose.</div>
+<div class="panel">
+  <select id="fopp"></select>
+  <select id="fmine"></select>
+  <select id="ftheirs"></select>
+  <select id="fstage"></select>
+  <label>Rolling window
+    <select id="fwin"><option>5</option><option selected>10</option><option>20</option><option>50</option></select>
+  </label>
+  <button id="freset">Reset</button>
+</div>
+<div id="cards" class="cards"></div>
+<div id="charts"></div>
+
+<h2>Breakdowns</h2>
+<div class="panel">
+  <button data-board="matchups" class="on">Matchups</button>
+  <button data-board="matchup_stages">Matchups on a stage</button>
+  <button data-board="stages">Stages</button>
+  <button data-board="opponents">Opponents</button>
+  <label>Min games <input type="number" id="bmin" value="5" min="1" style="width:5rem"></label>
+  <select id="bsort"><option value="best">Best winrate</option><option value="worst">Worst winrate</option><option value="most">Most played</option></select>
+</div>
+<div class="muted">Click a row to open it in the Explorer above.</div>
+<table><thead><tr><th>Name<th>Winrate<th>Record<th>Games</tr></thead><tbody id="board"></tbody></table>
+
+<h2>Predictor</h2>
+<div class="muted">Estimates your chance in each game and the likely score. Leave anything blank to ignore it.</div>
+<div class="panel">
+  <select id="popp"></select>
+  <select id="pmine"></select>
+  <select id="ptheirs"></select>
+  <select id="pstage"></select>
+  <select id="pbest"><option value="3">Best of 3</option><option value="5">Best of 5</option></select>
+  <button id="pgo" class="primary">Predict</button>
+</div>
+<div id="prediction"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const get = url => fetch(url).then(r => r.json());
+const pct = v => v == null ? "-" : Math.round(v * 100) + "%";
+
+let opts, overview, board = "matchups";
+
+// ---------- filters ----------
+function fill(id, values, any) {
+  $(id).innerHTML = `<option value="">${any}</option>` + values.map(v => `<option value="${esc(v)}">${esc(v)}</option>`).join("");
+}
+function fillAll() {
+  const names = opts.opponents.map(o => o.name);
+  fill("fopp", names, "Any opponent");     fill("popp", names, "Opponent: unknown");
+  fill("fmine", opts.mine, "Any of my characters");   fill("pmine", opts.mine, "My character: any");
+  fill("ftheirs", opts.theirs, "Any opponent character"); fill("ptheirs", opts.theirs, "Their character: any");
+  fill("fstage", opts.stages, "Any stage");   fill("pstage", opts.stages, "Stage: any");
+}
+
+// ---------- explorer ----------
+async function refreshExplorer() {
+  const p = new URLSearchParams();
+  for (const [k, id] of [["opp", "fopp"], ["mine", "fmine"], ["theirs", "ftheirs"], ["stage", "fstage"]])
+    if ($(id).value) p.set(k, $(id).value);
+  p.set("window", $("fwin").value);
+  const d = await get("/api/stats/query?" + p);
+  const r = d.record;
+  $("cards").innerHTML = `
+    <div class="card"><div class="big">${pct(r.winrate)}</div><div class="muted">game winrate</div></div>
+    <div class="card"><div class="big">${r.wins}-${r.losses}</div><div class="muted">games won-lost (${r.games})</div></div>
+    <div class="card"><div class="big">${d.sets.won}-${d.sets.lost}</div><div class="muted">sets won-lost</div></div>`;
+  $("charts").innerHTML = lineChart(d.timeline, d.window) + barChart(d.months);
+}
+
+function lineChart(pts, win) {
+  if (pts.length < 2) return `<div class="muted chartbox">Not enough games with these filters to draw a graph (need at least 2).</div>`;
+  const W = 720, H = 240, L = 42, R = 12, T = 12, B = 30;
+  const x = i => L + (W - L - R) * i / (pts.length - 1);
+  const y = v => T + (H - T - B) * (1 - v);
+  const grid = [0, .5, 1].map(v =>
+    `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/>
+     <text class="axis" x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v * 100}%</text>`).join("");
+  const line = pts.map((p, i) => `${x(i).toFixed(1)},${y(p.wr).toFixed(1)}`).join(" ");
+  const dots = pts.length <= 80 ? pts.map((p, i) =>
+    `<circle cx="${x(i).toFixed(1)}" cy="${y(p.wr).toFixed(1)}" r="3"><title>Game ${p.n}${p.date ? ", " + p.date : ""}: ${p.won ? "won" : "lost"}, rolling ${pct(p.wr)}</title></circle>`).join("") : "";
+  const first = pts[0].date || "", last = pts[pts.length - 1].date || "";
+  return `<div class="chartbox"><div class="muted">Winrate over time (rolling, last ${win} games)</div>
+    <svg viewBox="0 0 ${W} ${H}" class="chart">${grid}<polyline class="line" points="${line}"/>${dots}
+      <text class="axis" x="${L}" y="${H - 8}">${esc(first)}</text>
+      <text class="axis" x="${W - R}" y="${H - 8}" text-anchor="end">${esc(last)}</text></svg></div>`;
+}
+
+function barChart(months) {
+  if (!months.length) return "";
+  const W = 720, H = 200, L = 42, R = 12, T = 16, B = 30;
+  const bw = (W - L - R) / months.length;
+  const y = v => T + (H - T - B) * (1 - v);
+  const grid = [0, .5, 1].map(v =>
+    `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/>
+     <text class="axis" x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v * 100}%</text>`).join("");
+  const bars = months.map((m, i) => {
+    const x = L + i * bw + bw * .15, w = bw * .7;
+    return `<rect class="bar" x="${x.toFixed(1)}" y="${y(m.winrate).toFixed(1)}" width="${w.toFixed(1)}" height="${(H - B - y(m.winrate)).toFixed(1)}">
+        <title>${m.month}: ${m.wins}-${m.games - m.wins} (${pct(m.winrate)})</title></rect>
+      <text class="axis" x="${(x + w / 2).toFixed(1)}" y="${H - 10}" text-anchor="middle">${m.month.slice(2)}</text>
+      <text class="axis" x="${(x + w / 2).toFixed(1)}" y="${(y(m.winrate) - 4).toFixed(1)}" text-anchor="middle">${m.games}g</text>`;
+  }).join("");
+  return `<div class="chartbox"><div class="muted">Winrate by month (games played shown above each bar)</div>
+    <svg viewBox="0 0 ${W} ${H}" class="chart">${grid}${bars}</svg></div>`;
+}
+
+// ---------- breakdowns ----------
+const BOARDS = {
+  matchups: { rows: () => overview.matchups, label: r => `${r.mine} vs ${r.theirs}`, filters: r => ({ mine: r.mine, theirs: r.theirs }) },
+  matchup_stages: { rows: () => overview.matchup_stages, label: r => `${r.mine} vs ${r.theirs} on ${r.stage}`, filters: r => ({ mine: r.mine, theirs: r.theirs, stage: r.stage }) },
+  stages: { rows: () => overview.stages, label: r => r.stage, filters: r => ({ stage: r.stage }) },
+  opponents: { rows: () => overview.opponents, label: r => r.opp, filters: r => ({ opp: r.opp }) },
+};
+
+function renderBoard() {
+  const b = BOARDS[board];
+  const min = Math.max(1, +$("bmin").value || 1), sort = $("bsort").value;
+  const rows = b.rows().filter(r => r.games >= min).sort(
+    sort === "best" ? (a, c) => c.winrate - a.winrate || c.games - a.games
+    : sort === "worst" ? (a, c) => a.winrate - c.winrate || c.games - a.games
+    : (a, c) => c.games - a.games);
+  $("board").innerHTML = rows.slice(0, 60).map(r =>
+    `<tr data-f="${esc(JSON.stringify(b.filters(r)))}"><td>${esc(b.label(r))}<td>${pct(r.winrate)}<td>${r.wins}-${r.losses}<td>${r.games}</tr>`).join("")
+    || `<tr><td colspan="4" class="muted">Nothing with at least ${min} games.</tr>`;
+  document.querySelectorAll("[data-board]").forEach(btn => btn.classList.toggle("on", btn.dataset.board === board));
+}
+
+document.querySelectorAll("[data-board]").forEach(btn => btn.onclick = () => { board = btn.dataset.board; renderBoard(); });
+$("bmin").oninput = renderBoard;
+$("bsort").onchange = renderBoard;
+$("board").addEventListener("click", e => {
+  const tr = e.target.closest("tr[data-f]");
+  if (!tr) return;
+  const f = JSON.parse(tr.dataset.f);
+  $("fopp").value = f.opp || ""; $("fmine").value = f.mine || "";
+  $("ftheirs").value = f.theirs || ""; $("fstage").value = f.stage || "";
+  refreshExplorer();
+  $("explorer").scrollIntoView({ behavior: "smooth" });
+});
+
+["fopp", "fmine", "ftheirs", "fstage", "fwin"].forEach(id => $(id).onchange = refreshExplorer);
+$("freset").onclick = () => { ["fopp", "fmine", "ftheirs", "fstage"].forEach(id => $(id).value = ""); refreshExplorer(); };
+
+// ---------- predictor ----------
+const FACTOR_NAMES = { opp: "Opponent", mine: "Your character", theirs: "Their character", matchup: "Matchup", stage: "Stage", matchup_stage: "Matchup on stage" };
+const niceFactor = f => {
+  const i = f.indexOf(":");
+  return `${FACTOR_NAMES[f.slice(0, i)] || f.slice(0, i)}: ${f.slice(i + 1).replace(">", " vs ").replace("@", " on ")}`;
+};
+const rec = r => r ? `${r.wins}-${r.losses} (${pct(r.winrate)}, ${r.games} games)` : null;
+
+$("pgo").onclick = async () => {
+  const body = {
+    opp: $("popp").value || null, mine: $("pmine").value || null,
+    theirs: $("ptheirs").value || null, stage: $("pstage").value || null, best_of: +$("pbest").value,
+  };
+  const r = await fetch("/api/stats/predict", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const d = await r.json();
+  if (!d.trained_on) { $("prediction").innerHTML = `<div class="panel">No games to learn from yet.</div>`; return; }
+
+  const bars = d.scores.map(s => {
+    const won = +s.score[0] > +s.score[2];
+    return `<div class="scorebar"><span class="name">${s.score}</span>
+      <span class="track"><span class="fill ${won ? "" : "loss"}" style="display:block;width:${(s.p * 100).toFixed(1)}%"></span></span>
+      <span>${pct(s.p)}</span></div>`;
+  }).join("");
+
+  const hist = [["Against this opponent", d.history.opponent], ["This matchup", d.history.matchup],
+                ["On this stage", d.history.stage], ["This matchup on this stage", d.history.matchup_on_stage]]
+    .filter(([, v]) => v).map(([k, v]) => `<tr><td>${k}<td>${rec(v)}</tr>`).join("");
+
+  const factors = d.factors.map(f =>
+    `<tr><td>${esc(niceFactor(f.name))}<td class="${f.weight >= 0 ? "good" : "bad"}">${f.weight >= 0 ? "helps" : "hurts"} (${f.weight > 0 ? "+" : ""}${f.weight})</tr>`).join("");
+
+  const quality = d.model
+    ? `Tested on your newest ${d.model.tested_on} games (after learning from the older ones), the model picked the winner ${pct(d.model.model_accuracy)} of the time, versus ${pct(d.model.baseline_accuracy)} for always guessing your usual result.`
+    : `Not enough games yet to test the model (it needs at least 40).`;
+
+  $("prediction").innerHTML = `
+    <div class="cards">
+      <div class="card"><div class="big">${pct(d.p_set)}</div><div class="muted">chance to win the set</div></div>
+      <div class="card"><div class="big">${pct(d.p_game)}</div><div class="muted">chance to win each game</div></div>
+    </div>
+    <h3>Likely scores</h3>${bars}
+    ${hist ? `<h3>Your history here</h3><table><tbody>${hist}</tbody></table>` : ""}
+    ${factors ? `<h3>What moved the estimate</h3><table><tbody>${factors}</tbody></table>` : ""}
+    <p class="muted">${quality} Learned from ${d.trained_on} games. It assumes every game in the set has the same win chance and that games don't affect each other, so treat it as a rough guide.</p>`;
+};
+
+// ---------- start ----------
+(async function init() {
+  [opts, overview] = await Promise.all([get("/api/stats/options"), get("/api/stats/overview")]);
+  if (!opts.has_games) { $("empty").style.display = "flex"; }
+  fillAll();
+  renderBoard();
+  refreshExplorer();
+})();
+</script>
