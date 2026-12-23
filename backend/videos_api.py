@@ -41,7 +41,7 @@ def parse_youtube(url: str):
             m = re.match(r"^/(?:live|shorts|embed|v)/([^/?#]+)", u.path)
             vid = m.group(1) if m else None
     if not vid or not YT_ID.match(vid):
-        raise HTTPException(400, "that doesn't look like a YouTube video link")
+        raise HTTPException(400, "Not a YouTube link")
     return vid, parse_time((q.get("t") or q.get("start") or [None])[0])
 
 

@@ -1,26 +1,78 @@
 from collections import defaultdict
-import hashlib, json, unicodedata, os, re, secrets, shutil, tempfile, time, zipfile
+from contextlib import asynccontextmanager
+import csv, hashlib, io, json, unicodedata, os, re, secrets, shutil, tempfile, threading, time, zipfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from urllib.parse import parse_qsl
 import httpx
 from fastapi import FastAPI, UploadFile, File, Depends, HTTPException, Response, Form, Request
 from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from sqlalchemy import select, func, delete, update, create_engine, text, case
+from sqlalchemy import select, func, delete, update, case
 from sqlalchemy.orm import aliased, selectinload
 from starlette.background import BackgroundTask
-from db import Session, Game, GamePlayer, GameSet, Player, Folder, FolderItem, Share, ShareItem, VideoMark
-from parse import failure_reason, is_empty_replay, parse_slp
+from db import Session, Game, GamePlayer, GameSet, Player, Share, ShareItem, VideoMark
+from setup_db import prepare_database
+import autoimport
+import desktop_api
+from settings_api import router as settings_router, startgg_token
+from parse import STATS_VERSION, failure_reason, is_empty_replay, parse_slp, replay_stats
 from stats_api import router as stats_router
 from videos_api import router as videos_router
 
-# Locally this resolves to <project>/data/slp; in Docker (/app/main.py) it's /data/slp
-UPLOAD_DIR = Path(__file__).resolve().parent.parent / "data" / "slp"
+# Locally this resolves to <project>/data/slp; in Docker (/app/main.py) it's /data/slp.
+# The desktop app sets SLP_DATA_DIR to its own folder.
+UPLOAD_DIR = (Path(os.environ["SLP_DATA_DIR"]) if os.environ.get("SLP_DATA_DIR")
+              else Path(__file__).resolve().parent.parent / "data") / "slp"
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+TRASH_DIR = UPLOAD_DIR.parent / "trash"       # deleted replays wait here for 30 days (undo, backups)
+TRASH_DAYS = 30
 
-app = FastAPI(title="SLP Replay Hub")
+
+def empty_trash():
+    if not TRASH_DIR.is_dir():
+        return
+    cutoff = time.time() - TRASH_DAYS * 86400
+    for f in TRASH_DIR.iterdir():
+        if f.is_file() and f.stat().st_mtime < cutoff:
+            f.unlink(missing_ok=True)
+
+
+def backfill_stats():
+    """Works out the technical stats for games imported before they existed (or by an older version)."""
+    with Session() as db:
+        todo = db.scalars(select(Game.id).where((Game.stats_v.is_(None)) | (Game.stats_v < STATS_VERSION))).all()
+    done = 0
+    for gid in todo:
+        with Session() as db:
+            g = db.get(Game, gid)
+            path = game_file(g) if g else None
+            if path:
+                per_port = replay_stats(str(path))
+                for gp in g.players:
+                    for k, v in per_port.get(gp.port, {}).items():
+                        setattr(gp, k, v)
+            if g:
+                g.stats_v = STATS_VERSION
+                db.commit()
+                done += 1
+    if done:
+        print(f"replay stats worked out for {done} older games")
+
+
+@asynccontextmanager
+async def lifespan(app):
+    prepare_database()          # waits for Postgres, creates missing tables and adds new columns
+    empty_trash()
+    threading.Thread(target=backfill_stats, name="stats-backfill", daemon=True).start()
+    autoimport.start()          # desktop app only: watch the Slippi replay folder
+    desktop_api.start()         # desktop app only: daily backups
+    yield
+    desktop_api.stop()
+    autoimport.stop()
+
+
+app = FastAPI(title="SLP Replay Hub", lifespan=lifespan)
 
 
 def get_db():
@@ -37,6 +89,7 @@ def game_out(g: Game):
         "set_id": g.set_id,
         "set_label": g.set.label if g.set else None,
         "set_event": g.set.event if g.set else None,
+        "notes": g.notes,
         "players": [
             {
                 "port": p.port,
@@ -48,18 +101,19 @@ def game_out(g: Game):
                 "won": p.won,
                 "player_id": p.player_id,
                 "player_name": p.player.name if p.player else None,
+                "stats": {"l_cancel": [p.l_cancel_ok, p.l_cancel_fail], "openings": p.openings, "kills": p.kills,
+                          "damage": p.damage, "neutral_wins": p.neutral_wins} if p.openings is not None else None,
             }
             for p in g.players
         ],
     }
 
-@app.post("/api/upload")
-def upload(file: UploadFile = File(...), skip_empty: bool = Form(False), db=Depends(get_db)):
-    data = file.file.read()
+def import_replay(db, filename: str, data: bytes, skip_empty=False):
+    """Stores one .slp and adds its game. Used by uploads and by the desktop app's folder watcher."""
     file_hash = hashlib.sha256(data).hexdigest()
 
     if db.scalar(select(Game).where(Game.file_hash == file_hash)):
-        return {"filename": file.filename, "status": "duplicate"}
+        return {"filename": filename, "status": "duplicate"}
 
     dest = UPLOAD_DIR / f"{file_hash}.slp"
     dest.write_bytes(data)
@@ -70,22 +124,28 @@ def upload(file: UploadFile = File(...), skip_empty: bool = Form(False), db=Depe
         reason = failure_reason(str(dest), e)
         dest.unlink()
         if skip_empty and empty:
-            return {"filename": file.filename, "status": "skipped", "error": reason}
-        return {"filename": file.filename, "status": "failed", "error": reason}
+            return {"filename": filename, "status": "skipped", "error": reason}
+        return {"filename": filename, "status": "failed", "error": reason}
 
     game = Game(
-        filename=file.filename,
+        filename=filename,
         file_path=str(dest),
         file_hash=file_hash,
         stage=info["stage"],
         played_at=info["played_at"],
         duration_frames=info["duration_frames"],
         end_method=info["end_method"],
+        stats_v=info["stats_v"],
         players=[GamePlayer(**p) for p in info["players"]],
     )
     db.add(game)
     db.commit()
-    return {"filename": file.filename, "status": "ok", "id": game.id}
+    return {"filename": filename, "status": "ok", "id": game.id}
+
+
+@app.post("/api/upload")
+def upload(file: UploadFile = File(...), skip_empty: bool = Form(False), db=Depends(get_db)):
+    return import_replay(db, file.filename, file.file.read(), skip_empty)
 # ---------------------------------------------------------------- search
 
 def game_filter_query(player=None, event=None, char=None, vs_char=None, player_id=None,
@@ -241,7 +301,8 @@ def list_sets(db=Depends(get_db)):
     )
     return [
         {"id": s.id, "label": s.label, "event": s.event,
-         "played_on": s.played_on, "games": len(s.games), "event_url": s.event_url, "source": s.source}
+         "played_on": s.played_on, "games": len(s.games), "event_url": s.event_url, "source": s.source,
+         "notes": s.notes}
         for s in rows
     ]
 # ---------------------------------------------------------------- players
@@ -304,17 +365,27 @@ def assign_one(game_id: int, port: int, body: AssignIn, db=Depends(get_db)):
     return {"ok": True}
 
 
+def known_as(db, tag=None, code=None):
+    """Who has been assigned to this connect code (or, failing that, this tag) before, most often first."""
+    for col, val in ((GamePlayer.connect_code, code), (GamePlayer.tag, tag)):
+        if not val:
+            continue
+        rows = db.execute(
+            select(Player.id, Player.name, func.count())
+            .join(GamePlayer, GamePlayer.player_id == Player.id)
+            .where(func.lower(col) == val.lower())
+            .group_by(Player.id, Player.name)
+            .order_by(func.count().desc())
+        ).all()
+        if rows:
+            return rows
+    return []
+
+
 @app.get("/api/tag-suggestions")
-def tag_suggestions(tag: str, db=Depends(get_db)):
-    """Hints only: who has been assigned to this tag before. Never applied automatically."""
-    rows = db.execute(
-        select(Player.id, Player.name, func.count())
-        .join(GamePlayer, GamePlayer.player_id == Player.id)
-        .where(func.lower(GamePlayer.tag) == tag.lower())
-        .group_by(Player.id, Player.name)
-        .order_by(func.count().desc())
-    )
-    return [{"player_id": i, "name": n, "games": c} for i, n, c in rows]
+def tag_suggestions(tag: str | None = None, code: str | None = None, db=Depends(get_db)):
+    """Hints: who has been assigned to this tag or connect code before."""
+    return [{"player_id": i, "name": n, "games": c} for i, n, c in known_as(db, tag, code)]
 
 
 
@@ -325,123 +396,18 @@ app.mount(
     StaticFiles(directory=STATIC_DIR),
     name="static_assets"
 )
-class FolderIn(BaseModel):
-    name: str
-    parent_id: int | None = None
-    filter_qs: str | None = None
-
-
 class ItemRef(BaseModel):
     kind: str
     id: int
 
 
-class ItemsIn(BaseModel):
-    items: list[ItemRef]
-
-
-@app.get("/api/folders")
-def all_folders(db=Depends(get_db)):
-    return [{"id": f.id, "name": f.name, "parent_id": f.parent_id}
-            for f in db.scalars(select(Folder).order_by(Folder.name))]
-
-
-@app.post("/api/folders")
-def create_folder(body: FolderIn, db=Depends(get_db)):
-    f = Folder(name=body.name.strip(), parent_id=body.parent_id, filter_qs=body.filter_qs)
-    db.add(f)
-    db.commit()
-    return {"id": f.id}
-
-
-@app.patch("/api/folders/{fid}")
-def rename_folder(fid: int, body: FolderIn, db=Depends(get_db)):
-    f = db.get(Folder, fid)
-    if not f:
-        raise HTTPException(404, "no such folder")
-    if body.name.strip():
-        f.name = body.name.strip()
-    if body.filter_qs is not None:
-        f.filter_qs = body.filter_qs
-    db.commit()
-    return {"ok": True}
-
-@app.delete("/api/folders/{fid}")
-def delete_folder(fid: int, db=Depends(get_db)):
-    """Deletes the folder, its subfolders and memberships. Sets and games are never deleted."""
-    def rec(i):
-        for c in db.scalars(select(Folder.id).where(Folder.parent_id == i)).all():
-            rec(c)
-        db.execute(delete(FolderItem).where(FolderItem.folder_id == i))
-        db.execute(delete(Folder).where(Folder.id == i))
-    rec(fid)
-    db.commit()
-    return {"ok": True}
-
-
-@app.post("/api/folders/{fid}/items")
-def add_items(fid: int, body: ItemsIn, db=Depends(get_db)):
-    for it in body.items:
-        if not db.get(FolderItem, (fid, it.kind, it.id)):
-            db.add(FolderItem(folder_id=fid, kind=it.kind, item_id=it.id))
-    db.commit()
-    return {"ok": True}
-
-
-@app.post("/api/folders/{fid}/items/remove")
-def remove_items(fid: int, body: ItemsIn, db=Depends(get_db)):
-    for it in body.items:
-        db.execute(delete(FolderItem).where(
-            FolderItem.folder_id == fid, FolderItem.kind == it.kind, FolderItem.item_id == it.id))
-    db.commit()
-    return {"ok": True}
-
-
-@app.get("/api/browse")
-def browse(folder_id: int | None = None, db=Depends(get_db)):
-    crumbs, f = [], None
-    if folder_id:
-        f = db.get(Folder, folder_id)
-        if not f:
-            raise HTTPException(404, "no such folder")
-        cur = f
-        while cur:
-            crumbs.insert(0, {"id": cur.id, "name": cur.name})
-            cur = db.get(Folder, cur.parent_id) if cur.parent_id else None
-
-    cond = Folder.parent_id == folder_id if folder_id else Folder.parent_id.is_(None)
-    folders = db.scalars(select(Folder).where(cond).order_by(Folder.name)).all()
-
-    set_q = select(GameSet).options(selectinload(GameSet.games))
-    game_ids = []
-    if folder_id:
-        items = db.scalars(select(FolderItem).where(FolderItem.folder_id == folder_id)).all()
-        set_q = set_q.where(GameSet.id.in_([i.item_id for i in items if i.kind == "set"]))
-        game_ids = [i.item_id for i in items if i.kind == "game"]
-    else:  # home: sets that aren't filed anywhere yet
-        filed = select(FolderItem.item_id).where(FolderItem.kind == "set")
-        set_q = set_q.where(GameSet.id.notin_(filed))
-    sets = db.scalars(set_q.order_by(GameSet.played_on.desc().nullslast())).all()
-
-    games = db.scalars(
-        select(Game).options(selectinload(Game.players).selectinload(GamePlayer.player),
-                             selectinload(Game.set)).where(Game.id.in_(game_ids))
-    ).all() if game_ids else []
-
-    return {
-        "breadcrumb": crumbs,
-        "query": f.filter_qs if f else None,
-        "folders": [{"id": x.id, "name": x.name, "smart": bool(x.filter_qs), "filter_qs": x.filter_qs} for x in folders],
-        "sets": [{"id": s.id, "label": s.label, "event": s.event, "played_on": s.played_on, "games": len(s.games)} for s in sets],
-        "games": [game_out(g) for g in games],
-    }
 class IdsIn(BaseModel):
     ids: list[int]
 
 
 @app.post("/api/games/delete")
 def delete_games(body: IdsIn, db=Depends(get_db)):
-    """Permanently removes games, their saved .slp files, and any folder shortcuts to them."""
+    """Removes games. Their .slp files go to the trash folder for 30 days."""
     return {"deleted": remove_games(db, select(Game).where(Game.id.in_(body.ids)))}
 
 
@@ -450,11 +416,11 @@ def remove_games(db, query):
     for g in db.scalars(query):
         path = Path(g.file_path).resolve()
         if UPLOAD_DIR.resolve() in path.parents and path.exists():  # never touch files outside data/slp
-            path.unlink()
+            TRASH_DIR.mkdir(exist_ok=True)
+            os.replace(path, TRASH_DIR / path.name)
+            os.utime(TRASH_DIR / path.name)                        # the 30 days count from now
         removed.append(g.id)
         db.delete(g)  # player rows go with it (cascade)
-    if removed:
-        db.execute(delete(FolderItem).where(FolderItem.kind == "game", FolderItem.item_id.in_(removed)))
     db.commit()
     return len(removed)
 
@@ -467,7 +433,6 @@ def delete_set(set_id: int, db=Depends(get_db)):
         raise HTTPException(404, "no such set")
     for g in gs.games:
         g.set_id = None
-    db.execute(delete(FolderItem).where(FolderItem.kind == "set", FolderItem.item_id == set_id))
     db.delete(gs)
     db.commit()
     return {"ok": True}
@@ -478,6 +443,7 @@ class SetPatch(BaseModel):
     played_on: datetime | None = None
     event_url: str | None = None
     source: str | None = None
+    notes: str | None = None
 
 
 @app.patch("/api/sets/{set_id}")
@@ -491,19 +457,33 @@ def edit_set(set_id: int, body: SetPatch, db=Depends(get_db)):
             continue                          # label can't be blank
         if k == "event_url" and v and not re.match(r"https?://", v):
             continue                       # only store http(s) links
+        if k == "notes":
+            v = (v or "").strip() or None
         setattr(gs, k, v)
     db.commit()
     return {"ok": True}
 
 
-STARTGG_TOKEN = os.environ.get("STARTGG_TOKEN")
+class GamePatch(BaseModel):
+    notes: str | None = None
+
+
+@app.patch("/api/games/{game_id}")
+def edit_game(game_id: int, body: GamePatch, db=Depends(get_db)):
+    g = db.get(Game, game_id)
+    if not g:
+        raise HTTPException(404, "no such game")
+    if "notes" in body.model_fields_set:
+        g.notes = (body.notes or "").strip() or None
+    db.commit()
+    return {"ok": True, "notes": g.notes}
 
 
 def startgg_query(query: str, variables: dict):
     r = httpx.post(
         "https://api.start.gg/gql/alpha",
         json={"query": query, "variables": variables},
-        headers={"Authorization": f"Bearer {STARTGG_TOKEN}"},
+        headers={"Authorization": f"Bearer {startgg_token()}"},
         timeout=15,
     )
     r.raise_for_status()
@@ -534,8 +514,8 @@ def lookup_link(body: LinkIn):
     if not m:
         return out
     out["source"] = "startgg"
-    if not STARTGG_TOKEN:
-        raise HTTPException(400, "STARTGG_TOKEN isn't set on the server (see .env)")
+    if not startgg_token():
+        raise HTTPException(400, "No start.gg token set")
     tslug, eslug = m.group(1), m.group(2)
 
     if eslug:
@@ -558,22 +538,6 @@ def lookup_link(body: LinkIn):
     out["looked_up"] = True
     return out
 # ---------------------------------------------------------------- downloads
-
-FILTER_KEYS = {"player", "event", "char", "vs_char", "stage"}
-
-
-def parse_filter(qs: str) -> dict:
-    """Turns a smart folder's saved filter text into arguments for game_filter_query."""
-    out = {}
-    for k, v in parse_qsl(qs or ""):
-        if k in FILTER_KEYS:
-            out[k] = v
-        elif k in {"player_id", "opponent_id", "set_id"} and v.isdigit():
-            out[k] = int(v)
-        elif k in {"unsorted", "needs_players"}:
-            out[k] = v.lower() == "true"
-    return out
-
 
 def safe(name: str) -> str:
     cleaned = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", name or "").strip().strip(".")
@@ -601,30 +565,6 @@ def add_game(zf, g, folder_path, used, stats):
     used.add(arc)
     zf.write(path, arc)
     stats["count"] += 1
-
-
-def add_folder(db, zf, folder, prefix, used, stats, depth=0):
-    if depth > 20:
-        return
-    base = f"{prefix}{safe(folder.name)}/"
-    items = db.scalars(select(FolderItem).where(FolderItem.folder_id == folder.id)).all()
-    set_ids = [i.item_id for i in items if i.kind == "set"]
-    game_ids = [i.item_id for i in items if i.kind == "game"]
-
-    for gs in db.scalars(select(GameSet).options(selectinload(GameSet.games)).where(GameSet.id.in_(set_ids))):
-        for g in gs.games:
-            add_game(zf, g, f"{base}{safe(gs.label)}/", used, stats)
-
-    loose = list(db.scalars(select(Game).where(Game.id.in_(game_ids))))
-    if folder.filter_qs:                          # smart folder: also include every matching game
-        have = {g.id for g in loose}
-        q = game_filter_query(**parse_filter(folder.filter_qs))
-        loose += [g for g in db.scalars(q.distinct()) if g.id not in have]
-    for g in loose:
-        add_game(zf, g, base, used, stats)
-
-    for sub in db.scalars(select(Folder).where(Folder.parent_id == folder.id)):
-        add_folder(db, zf, sub, base, used, stats, depth + 1)
 
 
 def zip_response(name: str, build):
@@ -664,12 +604,6 @@ def download_set(set_id: int, db=Depends(get_db)):
     return zip_response(gs.label, build)
 
 
-@app.get("/api/folders/{fid}/download")
-def download_folder(fid: int, db=Depends(get_db)):
-    folder = db.get(Folder, fid)
-    if not folder:
-        raise HTTPException(404, "no such folder")
-    return zip_response(folder.name, lambda zf, used, stats: add_folder(db, zf, folder, "", used, stats))
 @app.post("/api/download")
 def download_selection(items: str = Form(...), db=Depends(get_db)):
     """Download whatever is ticked: sets and games, as one zip (or a single .slp for one game)."""
@@ -703,53 +637,6 @@ def download_selection(items: str = Form(...), db=Depends(get_db)):
 
     name = sets[0].label if len(sets) == 1 and not games else "Selected replays"
     return zip_response(name, build)
-
-
-# ================================================================ SQL explorer
-# Uses a separate read-only database user, so a query can never change or leak anything else.
-
-READONLY_URL = os.environ.get("READONLY_DATABASE_URL")
-ro_engine = create_engine(READONLY_URL) if READONLY_URL else None
-
-
-class SqlIn(BaseModel):
-    query: str
-
-
-@app.post("/api/sql")
-def run_sql(body: SqlIn, db=Depends(get_db)):
-    if not ro_engine:
-        raise HTTPException(400, "READONLY_DATABASE_URL is not set (see the setup steps)")
-    q = body.query.strip().rstrip(";").strip()
-    if ";" in q:
-        raise HTTPException(400, "one statement only")
-    if not re.match(r"(?is)^(select|with)\b", q):
-        raise HTTPException(400, "only SELECT queries are allowed")
-    try:
-        with ro_engine.connect() as conn:
-            conn.exec_driver_sql("SET TRANSACTION READ ONLY")
-            conn.exec_driver_sql("SET LOCAL statement_timeout = '5s'")
-            res = conn.execute(text(q))
-            cols = list(res.keys())
-            rows = res.fetchmany(501)
-    except Exception as e:
-        raise HTTPException(400, str(getattr(e, "orig", e)))
-
-    truncated = len(rows) > 500
-    rows = rows[:500]
-    clean = [[v if isinstance(v, (int, float, str, bool, type(None))) else str(v) for v in r] for r in rows]
-
-    # which column holds game ids? "game_id", or "id" when the query reads from games
-    col = "game_id" if "game_id" in cols else ("id" if "id" in cols and re.search(r"(?i)\bfrom\s+games\b", q) else None)
-    ids = []
-    if col:
-        i = cols.index(col)
-        ids = list({r[i] for r in rows if isinstance(r[i], int)})[:200]
-    games = db.scalars(
-        select(Game).options(selectinload(Game.players).selectinload(GamePlayer.player), selectinload(Game.set))
-        .where(Game.id.in_(ids)).order_by(Game.played_at.desc().nullslast())
-    ).all() if ids else []
-    return {"columns": cols, "rows": clean, "truncated": truncated, "games": [game_out(g) for g in games]}
 
 
 # ================================================================ share links
@@ -1008,7 +895,7 @@ def import_zip(file: UploadFile = File(...), tags: str = Form(""), characters: s
     except (ValueError, TypeError, AttributeError):
         raise HTTPException(400, "costumes must be JSON like {\"Falco\": [0, 1]}")
     if not my_tags and not my_chars and not import_all:
-        raise HTTPException(400, "enter your tag or your character, or import every set")
+        raise HTTPException(400, "enter your tag or character or import every set")
 
     # Copy the upload and check the zip before streaming, so these errors still come back as plain HTTP errors.
     tmp = tempfile.mkdtemp()
@@ -1023,7 +910,7 @@ def import_zip(file: UploadFile = File(...), tags: str = Form(""), characters: s
             raise HTTPException(400, "that is not a valid zip file")
         total = sum(m.file_size for m in members)
         if len(members) > MAX_ZIP_FILES or total > MAX_ZIP_BYTES:
-            raise HTTPException(400, f"that zip is too large ({len(members)} replays, {total / 1024 ** 3:.1f} GB "
+            raise HTTPException(400, f"that zip is too large ({len(members)} replays · {total / 1024 ** 3:.1f} GB "
                                      f"unpacked; the limit is {MAX_ZIP_FILES} replays / {MAX_ZIP_BYTES // 1024 ** 3} GB)")
     except BaseException:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -1046,6 +933,7 @@ def mark_me(pid: int, db=Depends(get_db)):
     p = db.get(Player, pid)
     if not p:
         raise HTTPException(404, "no such player")
+    db.execute(update(Player).values(is_me=False))     # only one player is you
     p.is_me = True
     db.commit()
     return {"ok": True}
@@ -1136,15 +1024,6 @@ def library_folder_contents(char: str | None = None, opp: str | None = None,
                             db=Depends(get_db)):
     """What a ticked library folder expands to when you download, share or delete it."""
     return library_contents(db, char, opp, event, player_id)
-@app.get("/api/games/by-ids")
-def games_by_ids(ids: str, db=Depends(get_db)):
-    want = [int(i) for i in ids.split(",") if i.isdigit()]
-    rows = db.scalars(
-        select(Game).options(selectinload(Game.players).selectinload(GamePlayer.player),
-                             selectinload(Game.set)).where(Game.id.in_(want)))
-    return [game_out(g) for g in rows]
-
-
 @app.get("/api/filter-options")
 def filter_options(db=Depends(get_db)):
     events = db.scalars(select(GameSet.event).where(GameSet.event.is_not(None), GameSet.event != "")
@@ -1200,19 +1079,72 @@ def pipeline(page: int = 1, per_page: int = 20, db=Depends(get_db)):
             "date": first.played_at.date().isoformat() if first.played_at else None,
             "games": [game_out(g) for g in grp["games"]],
         })
-    return {"groups": out, "total_groups": len(groups), "total_games": len(games)}
+    return {"groups": out, "total_groups": len(groups), "total_games": len(games),
+            "max_id": max((g.id for g in games), default=0)}
 
 
 @app.post("/api/pipeline/clear")
-def pipeline_clear(db=Depends(get_db)):
-    """Deletes every game waiting in To review (games not in a set), with their .slp files."""
-    return {"deleted": remove_games(db, select(Game).where(Game.set_id.is_(None)))}
+def pipeline_clear(max_id: int | None = None, db=Depends(get_db)):
+    """Deletes every game waiting in To review (games not in a set). With max_id, only games up to that id,
+    so a game imported after you pressed Delete all is kept."""
+    q = select(Game).where(Game.set_id.is_(None))
+    if max_id is not None:
+        q = q.where(Game.id <= max_id)
+    return {"deleted": remove_games(db, q)}
 
 
 @app.get("/api/pipeline/count")
 def pipeline_count(db=Depends(get_db)):
     n = db.scalar(select(func.count()).select_from(Game).where(Game.set_id.is_(None)))
     return {"games": n}
+
+
+class QuickSetIn(BaseModel):
+    game_ids: list[int]
+
+
+@app.post("/api/pipeline/save")
+def pipeline_save(body: QuickSetIn, db=Depends(get_db)):
+    """Saves a likely set in one go when every side is someone you've named before (by connect code or tag).
+
+    Answers {"unknown": [...]} without saving anything when a side can't be worked out, so the page can
+    open the full dialog instead.
+    """
+    games = db.scalars(select(Game).options(selectinload(Game.players).selectinload(GamePlayer.player))
+                       .where(Game.id.in_(body.game_ids), Game.set_id.is_(None))
+                       .order_by(Game.played_at.asc().nullsfirst(), Game.id)).all()
+    if not games:
+        raise HTTPException(404, "those games are already in a set")
+    who, unknown = {}, []
+    for g in games:
+        for gp in g.players:
+            if gp.player_id:
+                continue
+            key = (gp.connect_code or "", (gp.tag or "").lower())
+            if key not in who:
+                hits = known_as(db, gp.tag, gp.connect_code)
+                who[key] = hits[0][0] if hits else None
+                if not hits:
+                    unknown.append(gp.connect_code or gp.tag or f"Port {gp.port}")
+    if unknown:
+        return {"unknown": unknown}
+    for g in games:
+        for gp in g.players:
+            if not gp.player_id:
+                gp.player_id = who[(gp.connect_code or "", (gp.tag or "").lower())]
+    db.flush()
+    first = games[0]
+    names = {p.id: p for p in db.scalars(select(Player).where(
+        Player.id.in_({gp.player_id for g in games for gp in g.players})))}
+    slots = sorted(first.players, key=lambda gp: (not names[gp.player_id].is_me, gp.port))
+    gs = GameSet(label=" vs ".join(names[gp.player_id].name for gp in slots),
+                 played_on=next((g.played_at for g in games if g.played_at), None))
+    db.add(gs)
+    db.flush()
+    for g in games:
+        g.set_id = gs.id
+    db.commit()
+    return {"id": gs.id, "label": gs.label, "games": len(games)}
 # ================================================================ edit players and events
 
 class PlayerPatch(BaseModel):
@@ -1433,6 +1365,41 @@ def explore(body: ExploreIn, db=Depends(get_db)):
     return {"mode": "groups", "total": len(out), "groups": out[:500], "summary": summarize(rows, persp)}
 
 
+@app.post("/api/explore/csv")
+def explore_csv(body: ExploreIn, db=Depends(get_db)):
+    """The Explorer's current view as a spreadsheet: one row per game, or one per group."""
+    res = explore(body, db)
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    if res["mode"] == "groups":
+        w.writerow(["Group", "Games", "Wins", "Losses", "Winrate", "Sets", "Average length (s)", "Last played"])
+        for g in res["groups"]:
+            w.writerow([g["label"], g["games"], g["wins"], g["losses"],
+                        f"{g['winrate']:.3f}" if g["winrate"] is not None else "", g["sets"],
+                        round(g["avg_seconds"]) if g["avg_seconds"] else "", g["last"] or ""])
+    else:
+        body.page = 1
+        rows = explore_rows(db, body)
+        rows.sort(key=lambda r: (r[3] is not None, r[3] or datetime.min.replace(tzinfo=timezone.utc), r[0].id),
+                  reverse=body.sort != "oldest")
+        w.writerow(["Date", "Stage", "Length (s)", "Set", "Event", "Player 1", "Character 1", "Stocks 1",
+                    "Player 2", "Character 2", "Stocks 2", "Result", "Notes", "File"])
+        for g, me, opp, when in rows:
+            ps = sorted(g.players, key=lambda p: p.port)
+            if me:
+                ps = [me] + [p for p in ps if p is not me]
+            cells = []
+            for p in (ps + [None, None])[:2]:
+                cells += [slot_name(p), p.character, p.stocks_left] if p else ["", "", ""]
+            result = "" if not me or me.won is None else ("Won" if me.won else "Lost")
+            w.writerow([when.date().isoformat() if when else "", g.stage or "",
+                        round(g.duration_frames / 60) if g.duration_frames else "",
+                        g.set.label if g.set else "", g.set.event if g.set and g.set.event else "",
+                        *cells, result, g.notes or "", g.filename])
+    return Response(buf.getvalue(), media_type="text/csv",
+                    headers={"Content-Disposition": 'attachment; filename="explorer.csv"'})
+
+
 def month_end(ym):
     y, m = map(int, ym.split("-"))
     nxt = datetime(y + (m == 12), m % 12 + 1, 1)
@@ -1452,4 +1419,7 @@ def summarize(rows, persp):
 
 app.include_router(stats_router)
 app.include_router(videos_router)
+app.include_router(autoimport.router)
+app.include_router(desktop_api.router)
+app.include_router(settings_router)
 app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")

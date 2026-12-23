@@ -1,6 +1,6 @@
 import os
 from datetime import datetime, timezone
-from sqlalchemy import create_engine, ForeignKey, String, Integer, Boolean, DateTime, Text
+from sqlalchemy import create_engine, ForeignKey, String, Integer, Boolean, DateTime, Text, Float
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
 
 # user:password@host:port/database  (5433 = the host port you mapped in compose)
@@ -8,7 +8,10 @@ DATABASE_URL = os.environ.get(
     "DATABASE_URL", "postgresql+psycopg://slp:slp@localhost:5433/slp"
 )
 
-engine = create_engine(DATABASE_URL, echo=False)  # echo=True prints the SQL, great for learning
+# every connection reads and writes times in UTC, whatever the server's own time zone is
+# (the Docker database is UTC already; the desktop app's built-in one follows the computer's clock)
+engine = create_engine(DATABASE_URL, echo=False,  # echo=True prints the SQL, great for learning
+                       connect_args={"options": "-c timezone=UTC"})
 Session = sessionmaker(engine, expire_on_commit=False)
 
 
@@ -30,6 +33,7 @@ class GameSet(Base):
     played_on: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     event_url: Mapped[str | None] = mapped_column(String(500))
     source: Mapped[str | None] = mapped_column(String(20))   # "startgg", "parrygg", "other"
+    notes: Mapped[str | None] = mapped_column(Text)
     games: Mapped[list["Game"]] = relationship(back_populates="set")
 
 
@@ -44,7 +48,8 @@ class Game(Base):
     played_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     duration_frames: Mapped[int | None] = mapped_column(Integer)
     end_method: Mapped[str | None] = mapped_column(String(30))
-    video_path: Mapped[str | None] = mapped_column(String(500))  # filled in during the video phase
+    notes: Mapped[str | None] = mapped_column(Text)
+    stats_v: Mapped[int | None] = mapped_column(Integer)       # parse.STATS_VERSION the stats below came from
 
     set: Mapped[GameSet | None] = relationship(back_populates="games")
     players: Mapped[list["GamePlayer"]] = relationship(back_populates="game", cascade="all, delete-orphan")
@@ -65,24 +70,18 @@ class GamePlayer(Base):
     player: Mapped["Player | None"] = relationship()
     won: Mapped[bool | None] = mapped_column(Boolean)
 
+    # technical stats from the replay (1v1 games only; see parse.py)
+    l_cancel_ok: Mapped[int | None] = mapped_column(Integer)
+    l_cancel_fail: Mapped[int | None] = mapped_column(Integer)
+    openings: Mapped[int | None] = mapped_column(Integer)       # punishes started on the opponent
+    neutral_wins: Mapped[int | None] = mapped_column(Integer)
+    counter_hits: Mapped[int | None] = mapped_column(Integer)
+    kills: Mapped[int | None] = mapped_column(Integer)
+    damage: Mapped[float | None] = mapped_column(Float)         # percent dealt across those punishes
+    kill_moves: Mapped[str | None] = mapped_column(String(300)) # "Back air,Up smash"
+
     game: Mapped[Game] = relationship(back_populates="players")
 
-
-class Folder(Base):
-    __tablename__ = "folders"
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    name: Mapped[str] = mapped_column(String(200))
-    parent_id: Mapped[int | None] = mapped_column(ForeignKey("folders.id"))
-    filter_qs: Mapped[str | None] = mapped_column(String(500))  # smart folder: "vs_char=sheik&char=falco"
-
-
-class FolderItem(Base):
-    __tablename__ = "folder_items"
-
-    folder_id: Mapped[int] = mapped_column(ForeignKey("folders.id"), primary_key=True)
-    kind: Mapped[str] = mapped_column(String(10), primary_key=True)   # "set" or "game"
-    item_id: Mapped[int] = mapped_column(Integer, primary_key=True)
 
 class Share(Base):
     __tablename__ = "shares"

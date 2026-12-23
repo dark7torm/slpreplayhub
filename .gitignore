@@ -21,3 +21,7 @@ data/
 # Local tool settings (Claude Code, Impeccable)
 .claude/
 .impeccable/
+
+# Desktop app builds
+desktop/dist/
+desktop/build/

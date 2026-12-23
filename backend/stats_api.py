@@ -1,13 +1,14 @@
-"""Endpoints for the Data page. Everything is computed from the player marked "That's me" on My Hub."""
+"""Endpoints for the Data page and head-to-head pages. Everything is from the side of the player set as you."""
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import select, func
 from sqlalchemy.orm import aliased
 
 from db import Session, Game, GamePlayer, GameSet, Player
+from parse import STAT_FIELDS
 import stats_core as sc
 
 router = APIRouter(prefix="/api/stats")
@@ -40,9 +41,11 @@ def load_games(db):
     me_p, other_p = aliased(Player), aliased(Player)
     opp_name = func.coalesce(other_p.name, other.tag, "Unknown")
     when = func.coalesce(GameSet.played_on, Game.played_at)
+    stat_cols = [getattr(side, f) for side in (me, other) for f in (*STAT_FIELDS, "kill_moves")]
     rows = db.execute(
         select(Game.id, when, Game.stage, Game.set_id, me.character, other.character, opp_name, me.won,
-               me.stocks_left, other.stocks_left, Game.duration_frames, GameSet.label, GameSet.event, Game.played_at)
+               me.stocks_left, other.stocks_left, Game.duration_frames, GameSet.label, GameSet.event, Game.played_at,
+               other.player_id, *stat_cols)
         .select_from(Game)
         .join(me, me.game_id == Game.id)
         .join(me_p, (me_p.id == me.player_id) & me_p.is_me.is_(True))
@@ -52,14 +55,19 @@ def load_games(db):
         .order_by(when.asc().nullsfirst(), Game.played_at.asc().nullsfirst(), Game.id.asc())
     ).all()
     seen, games = set(), []
-    for gid, ts, stage, set_id, mine, theirs, opp, won, my_st, their_st, frames, set_label, event, raw_ts in rows:
+    n = len(STAT_FIELDS) + 1
+    for row in rows:
+        gid, ts, stage, set_id, mine, theirs, opp, won, my_st, their_st, frames, set_label, event, raw_ts, opp_id = row[:15]
         if gid in seen:                                   # doubles / Ice Climbers produce extra rows
             continue
         seen.add(gid)
+        stats = row[15:]
         games.append({"id": gid, "ts": sane(ts) or sane(raw_ts), "stage": stage, "set_id": set_id,
-                      "mine": norm(mine), "theirs": norm(theirs), "opp": opp, "won": won,
+                      "mine": norm(mine), "theirs": norm(theirs), "opp": opp, "opp_id": opp_id, "won": won,
                       "my_stocks": my_st, "their_stocks": their_st, "frames": frames,
-                      "set_label": set_label, "event": event})
+                      "set_label": set_label, "event": event,
+                      "my_stats": dict(zip((*STAT_FIELDS, "kill_moves"), stats[:n])),
+                      "their_stats": dict(zip((*STAT_FIELDS, "kill_moves"), stats[n:]))})
     games.sort(key=lambda g: (g["ts"] is not None, g["ts"].timestamp() if g["ts"] else 0, g["id"]))
     return games
 
@@ -83,38 +91,6 @@ def options(db=Depends(get_db)):
         "theirs": sorted({g["theirs"] for g in games if g["theirs"]}),
         "stages": sorted({g["stage"] for g in games if g["stage"]}),
     }
-
-
-@router.get("/overview")
-def overview(db=Depends(get_db)):
-    games = load_games(db)
-
-    def table(keyfn, names):
-        groups = defaultdict(list)
-        for g in games:
-            groups[keyfn(g)].append(g)
-        return [{**dict(zip(names, key if isinstance(key, tuple) else (key,))), **sc.record(gs), "set": sc.set_record(gs)}
-                for key, gs in groups.items() if sc.record(gs)["games"]]
-
-    return {
-        "overall": {**sc.record(games), "set": sc.set_record(games)},
-        "matchups": table(lambda g: (g["mine"], g["theirs"]), ("mine", "theirs")),
-        "matchup_stages": table(lambda g: (g["mine"], g["theirs"], g["stage"]), ("mine", "theirs", "stage")),
-        "stages": table(lambda g: g["stage"], ("stage",)),
-        "opponents": table(lambda g: g["opp"], ("opp",)),
-    }
-
-
-@router.get("/query")
-def query(opp: str | None = None, mine: str | None = None, theirs: str | None = None,
-          stage: str | None = None, window: int = 10, db=Depends(get_db)):
-    """Record, set record and over-time series for any combination of filters."""
-    gs = pick(load_games(db), opp, mine, theirs, stage)
-    window = min(max(window, 3), 100)
-    sets = sc.set_results(gs)
-    return {"record": sc.record(gs), "sets": sc.set_record(gs), "window": window,
-            "timeline": sc.timeline(gs, window)[-500:], "months": sc.monthly(gs),
-            "set_timeline": sc.timeline(sets, window)[-500:], "set_months": sc.monthly(sets)}
 
 
 # ---- prediction (the model is cached until your games change)
@@ -251,7 +227,8 @@ def dashboard(opp: str | None = None, mine: str | None = None, theirs: str | Non
 
     def last_played(items):
         ts = [g["ts"] for g in items if g["ts"]]
-        return {"last": max(ts).date().isoformat() if ts else None}
+        return {"last": max(ts).date().isoformat() if ts else None,
+                "id": next((g["opp_id"] for g in items if g["opp_id"]), None)}
 
     # recent sets with their score
     by_set = defaultdict(list)
@@ -287,4 +264,101 @@ def dashboard(opp: str | None = None, mine: str | None = None, theirs: str | Non
         "margins": [{"margin": k, "games": margins[k]} for k in range(-4, 5) if k],
         "lengths": lengths,
         "recent_sets": recent[:10],
+        "tech": tech(gs),
+    }
+
+
+# ---------------------------------------------------------------- technical stats from the replays
+
+def tech_side(games, side):
+    """Totals for one side ("my_stats" / "their_stats") over games that have stats."""
+    rows = [g[side] for g in games if g[side].get("openings") is not None]
+    if not rows:
+        return None
+    tot = {f: sum(r[f] or 0 for r in rows) for f in STAT_FIELDS}
+    lc = tot["l_cancel_ok"] + tot["l_cancel_fail"]
+    return {
+        "games": len(rows),
+        "l_cancel": tot["l_cancel_ok"] / lc if lc else None,
+        "openings_per_kill": tot["openings"] / tot["kills"] if tot["kills"] else None,
+        "damage_per_opening": tot["damage"] / tot["openings"] if tot["openings"] else None,
+        "neutral_wins": tot["neutral_wins"], "counter_hits": tot["counter_hits"],
+        "openings": tot["openings"], "kills": tot["kills"],
+    }
+
+
+def kill_moves(games, side):
+    c = Counter()
+    for g in games:
+        for m in (g[side].get("kill_moves") or "").split(","):
+            if m:
+                c[m] += 1
+    return [{"move": m, "kills": n} for m, n in c.most_common(10)]
+
+
+def tech(games):
+    mine, theirs = tech_side(games, "my_stats"), tech_side(games, "their_stats")
+    if not mine:
+        return None
+    nw = mine["neutral_wins"] + (theirs["neutral_wins"] if theirs else 0)
+    return {"mine": mine, "theirs": theirs, "neutral_win_rate": mine["neutral_wins"] / nw if nw else None,
+            "my_kill_moves": kill_moves(games, "my_stats"), "their_kill_moves": kill_moves(games, "their_stats")}
+
+
+# ---------------------------------------------------------------- head to head
+
+@router.get("/h2h/{player_id}")
+def head_to_head(player_id: int, db=Depends(get_db)):
+    """Your full history against one player: sets, trend, stages (and who picked them), characters."""
+    opp = db.get(Player, player_id)
+    if not opp:
+        raise HTTPException(404, "no such player")
+    gs = [g for g in load_games(db) if g["opp_id"] == player_id]
+    decided = [g for g in gs if g["won"] is not None]
+
+    # sets, oldest first, with each game in order
+    by_set = defaultdict(list)
+    for g in gs:
+        if g["set_id"] is not None:
+            by_set[g["set_id"]].append(g)
+    sets = []
+    picks = defaultdict(lambda: {"mine": 0, "theirs": 0, "starter": 0})
+    for sid, items in by_set.items():
+        items.sort(key=lambda g: (g["ts"] is not None, g["ts"].timestamp() if g["ts"] else 0, g["id"]))
+        w = sum(1 for g in items if g["won"])
+        l = sum(1 for g in items if g["won"] is False)
+        ts = next((g["ts"] for g in items if g["ts"]), None)
+        sets.append({"id": sid, "label": items[0]["set_label"], "event": items[0]["event"],
+                     "date": ts.date().isoformat() if ts else None, "_ts": ts, "wins": w, "losses": l,
+                     "won": w > l if w != l else None,
+                     "games": [{"stage": g["stage"], "won": g["won"], "mine": g["mine"], "theirs": g["theirs"]}
+                               for g in items]})
+        # game 1 is a starter; after that the loser of the last game picks the stage
+        for prev, g in zip([None] + items[:-1], items):
+            if not g["stage"]:
+                continue
+            if prev is None or prev["won"] is None:
+                picks[g["stage"]]["starter"] += 1
+            else:
+                picks[g["stage"]]["theirs" if prev["won"] else "mine"] += 1
+    sets.sort(key=lambda r: (r["_ts"] is not None, r["_ts"] or datetime.min.replace(tzinfo=timezone.utc)))
+    for r in sets:
+        r.pop("_ts")
+    finished = [{"won": r["won"], "ts": None} for r in sets if r["won"] is not None]
+
+    stages = grouped(gs, lambda g: g["stage"], ("name",))
+    for st in stages:
+        st.update(picks.get(st["name"], {"mine": 0, "theirs": 0, "starter": 0}))
+    stages.sort(key=lambda r: -r["games"])
+    ts = [g["ts"] for g in gs if g["ts"]]
+    return {
+        "id": opp.id, "name": opp.name,
+        "record": sc.record(gs), "sets": sc.set_record(gs),
+        "first": min(ts).date().isoformat() if ts else None, "last": max(ts).date().isoformat() if ts else None,
+        "set_list": list(reversed(sets)),
+        "set_trend": [{"n": i + 1, "won": r["won"]} for i, r in enumerate(finished)],
+        "game_trend": sc.timeline(decided, 5)[-200:],
+        "stages": stages,
+        "matchups": sorted(grouped(gs, lambda g: (g["mine"], g["theirs"]), ("mine", "theirs")), key=lambda r: -r["games"]),
+        "tech": tech(gs),
     }

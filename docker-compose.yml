@@ -9,12 +9,17 @@ services:
       - "5433:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+    healthcheck:                       # the api waits until Postgres answers
+      test: ["CMD-SHELL", "pg_isready -U slp -d slp"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
 
   api:
     build: ./backend
     environment:
       DATABASE_URL: postgresql+psycopg://slp:slp@db:5432/slp
-      READONLY_DATABASE_URL: postgresql+psycopg://slp_ro:pick-a-password@db:5432/slp
       STARTGG_TOKEN: ${STARTGG_TOKEN:-}
     ports:
       - "8000:8000"
@@ -22,9 +27,10 @@ services:
       - ./data:/data
       - ./backend:/app
     depends_on:
-      - db
+      db:
+        condition: service_healthy
     command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
-    
+    restart: unless-stopped
 
 volumes:
   pgdata:

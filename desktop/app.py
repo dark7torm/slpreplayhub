@@ -1,0 +1,271 @@
+"""Slippi Replay Hub as a desktop app.
+
+Runs the same FastAPI backend as the Docker setup, against a Postgres server that ships inside the
+app (pgserver), and shows the page in a native window. Closing the window keeps the app running in
+the menu bar / tray so auto-import keeps working; Quit there (or Cmd-Q on macOS) stops everything.
+
+Everything the app keeps is in one folder (see data_dir): the Postgres data, the replays and a log.
+"""
+import json
+import os
+import socket
+import sys
+import threading
+import time
+import urllib.request
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+APP_NAME = "Slippi Replay Hub"
+PORT = 8765                                  # fixed, so shared links and a second launch can find it
+HERE = Path(__file__).resolve().parent
+FROZEN = getattr(sys, "frozen", False)
+BACKEND = Path(sys._MEIPASS) if FROZEN else HERE.parent / "backend"
+ICON = (Path(sys._MEIPASS) if FROZEN else HERE) / "assets" / "icon.png"
+
+
+def data_dir() -> Path:
+    import platformdirs
+    d = Path(os.environ.get("SLP_APP_DIR") or platformdirs.user_data_dir(APP_NAME, appauthor=False))
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def log_to_file(d: Path):
+    """A packaged app has no terminal, so print() and errors go to app.log instead."""
+    f = open(d / "app.log", "a", buffering=1, encoding="utf-8")
+    sys.stdout = sys.stderr = f
+    print(f"\n--- {time.strftime('%Y-%m-%d %H:%M:%S')} starting {APP_NAME}")
+
+
+def already_running() -> bool:
+    """If the app is open already, bring its window forward instead of starting a second copy."""
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/api/watch", timeout=1) as r:
+            if json.load(r).get("available"):
+                req = urllib.request.Request(f"http://127.0.0.1:{PORT}/api/desktop/show", method="POST")
+                urllib.request.urlopen(req, timeout=2)
+                return True
+    except Exception:
+        pass
+    return False
+
+
+def free_port() -> int:
+    for port in (PORT, 0):                   # our usual port, else any free one
+        with socket.socket() as s:
+            # like uvicorn, allow a port the last run just let go of (macOS holds it for a while)
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                s.bind(("127.0.0.1", port))
+                return s.getsockname()[1]
+            except OSError:
+                continue
+    raise RuntimeError("no free port")
+
+
+def spaceless_socket_dir():
+    """pgserver passes Postgres its socket folder unquoted, so a space in the path (macOS's
+    "Application Support", or a user name with a space) breaks the start command. When the folder it
+    picks has a space, use a private one in the system temp folder instead. The data stays where it is."""
+    import tempfile
+    import pgserver.postgres_server as ps
+    if getattr(ps.find_suitable_socket_dir, "spaceless", False) or not hasattr(os, "getuid"):
+        return                                   # already done, or Windows (which uses a port instead)
+    original = ps.find_suitable_socket_dir
+
+    def pick(pgdata, runtime_path):
+        chosen = Path(original(pgdata, runtime_path))
+        if " " not in str(chosen):
+            return chosen
+        for base in (Path(tempfile.gettempdir()), Path("/tmp")):
+            sock = base / f"slp-replay-hub-{os.getuid()}"
+            if " " not in str(sock):
+                sock.mkdir(mode=0o700, exist_ok=True)
+                return sock
+        return chosen
+    pick.spaceless = True
+    ps.find_suitable_socket_dir = pick
+
+
+def start_postgres(d: Path):
+    import pgserver
+    from sqlalchemy.engine import URL
+    spaceless_socket_dir()
+    srv = pgserver.get_server(d / "postgres", cleanup_mode="stop")
+    uri = urlsplit(srv.get_uri())
+    if uri.hostname:                         # TCP (Windows)
+        url = URL.create("postgresql+psycopg", username=uri.username or "postgres",
+                         host=uri.hostname, port=uri.port, database=uri.path.lstrip("/") or "postgres")
+    else:                                    # a Unix socket in a folder (macOS, Linux)
+        host = parse_qs(uri.query)["host"][0]
+        url = URL.create("postgresql+psycopg", username=uri.username or "postgres",
+                         database=uri.path.lstrip("/") or "postgres", query={"host": host})
+    return srv, url.render_as_string(hide_password=False)
+
+
+def stop_postgres(srv):
+    """pgserver only stops Postgres when it thinks no other process uses it, and a crash can leave it
+    thinking one still does. Only one copy of the app runs, so stop it here directly."""
+    try:
+        srv.cleanup()
+    except Exception as e:
+        print(f"pgserver cleanup: {e!r}")
+    from pgserver._commands import pg_ctl
+    if (Path(srv.pgdata) / "postmaster.pid").exists():
+        try:
+            pg_ctl(["-w", "-m", "fast", "stop"], pgdata=srv.pgdata, user=srv.system_user)
+        except Exception as e:
+            print(f"pg_ctl stop: {e!r}")
+
+
+def start_server(port: int):
+    import uvicorn
+    import main                              # the backend; reads its settings from the environment
+    server = uvicorn.Server(uvicorn.Config(main.app, host="127.0.0.1", port=port, log_level="warning"))
+    t = threading.Thread(target=server.run, name="api", daemon=True)
+    t.start()
+    deadline = time.monotonic() + 60
+    while not server.started:
+        if not t.is_alive() or time.monotonic() > deadline:
+            raise RuntimeError("the server didn't start; see app.log")
+        time.sleep(0.05)
+    return server, t
+
+
+def ago(iso):
+    from datetime import datetime, timezone
+    secs = (datetime.now(timezone.utc) - datetime.fromisoformat(iso)).total_seconds()
+    return "just now" if secs < 60 else f"{int(secs // 60)} min ago" if secs < 3600 else f"{int(secs // 3600)} h ago"
+
+
+def main():
+    d = data_dir()
+    if FROZEN:
+        log_to_file(d)
+    if already_running():
+        return
+
+    sys.path.insert(0, str(BACKEND))
+    pg, db_url = start_postgres(d)
+    port = free_port()
+    os.environ.update({"DATABASE_URL": db_url, "SLP_DATA_DIR": str(d), "SLP_DESKTOP": "1"})
+    server, server_thread = start_server(port)
+
+    import webview
+    import autoimport
+    import desktop_api
+    from tray import Tray
+    watcher = autoimport.watcher
+
+    webview.settings["ALLOW_DOWNLOADS"] = True       # replay and zip downloads
+    state = {"quitting": False}
+
+    class Api:                                       # called from the page as window.pywebview.api.*
+        def pick_folder(self):
+            r = window.create_file_dialog(webview.FileDialog.FOLDER, directory=watcher.settings["folder"])
+            return r[0] if r else None
+
+        def pick_file(self):
+            r = window.create_file_dialog(webview.FileDialog.OPEN, directory=str(Path.home()))
+            return r[0] if r else None
+
+    # opened at login: start in the menu bar / tray, without the window
+    background = "--background" in sys.argv
+    window = webview.create_window(APP_NAME, f"http://127.0.0.1:{port}/", width=1280, height=860, hidden=background,
+                                   min_size=(900, 600), js_api=Api(), background_color="#131417")
+
+    def show():
+        window.show()
+        window.restore()
+
+    def quit_app():
+        state["quitting"] = True
+        tray.stop()
+        window.destroy()                             # ends webview.start() below
+
+    def on_closing():
+        if state["quitting"]:
+            return True
+        threading.Thread(target=window.hide, daemon=True).start()   # keep running in the menu bar / tray
+        return False
+
+    stopped = threading.Event()
+
+    def shutdown():
+        """Stop the server, then Postgres. Safe to call more than once."""
+        if stopped.is_set():
+            return
+        stopped.set()
+        tray.stop()
+        server.should_exit = True
+        server_thread.join(timeout=10)
+        stop_postgres(pg)
+        print("stopped")
+
+    window.events.closing += on_closing
+    window.events.loaded += lambda: print("window loaded")
+    autoimport.hooks["show"] = show
+
+    if sys.platform == "darwin":                     # let Cmd-Q quit, rather than only hide the window
+        from webview.platforms import cocoa
+        should_close = cocoa.BrowserView.should_close
+
+        def should_close_patched(w):
+            terminating = sys._getframe(1).f_code.co_name == "applicationShouldTerminate_"
+            if terminating:
+                state["quitting"] = True
+            ok = should_close(w)
+            if terminating and ok:           # macOS ends the process right after this returns
+                shutdown()
+            return ok
+        cocoa.BrowserView.should_close = staticmethod(should_close_patched)
+
+    def status_line():
+        s = watcher.status()
+        if s["scan"]["running"]:
+            return f"Importing folder: {s['scan']['done']} of {s['scan']['total']}"
+        if not s["enabled"]:
+            return "Auto-import paused"
+        if not s["folder_exists"]:
+            return "Slippi folder not found"
+        n = s["imported"]
+        return f"Auto-import on · {n} new game{'' if n == 1 else 's'}" if n else "Auto-import on · watching"
+
+    def last_line():
+        s = watcher.status()
+        ok = [r for r in s["recent"] if r["status"] == "ok"]
+        return f"Last game: {ago(ok[0]['at'])}" if ok else f"Folder: {s['folder']}"
+
+    def toggle():
+        watcher.settings["enabled"] = not watcher.settings["enabled"]
+        watcher.save()
+        watcher.start()
+
+    tray = Tray(APP_NAME, [
+        ("status", status_line),
+        ("status", last_line),
+        ("separator",),
+        ("action", "Open " + APP_NAME, show),
+        ("action", "Import everything in the folder now", lambda: watcher.status()["folder_exists"] and watcher.start_scan()),
+        ("action", lambda: "Pause auto-import" if watcher.settings["enabled"] else "Resume auto-import", toggle),
+        ("separator",),
+        ("action", "Quit", quit_app),
+    ], image_path=str(ICON) if ICON.exists() else None, badge=autoimport.review_count)
+
+    def on_import(game_id, from_scan):
+        if from_scan or not watcher.settings.get("notify", True):
+            return                                   # a folder import would be one notification per game
+        summary = desktop_api.game_summary(game_id)
+        if summary:
+            tray.notify(*summary)
+    watcher.listeners.append(on_import)
+
+    storage = d / "webview"
+    storage.mkdir(exist_ok=True)
+    webview.start(tray.start, private_mode=False, storage_path=str(storage))
+    shutdown()                                       # the window is gone (Quit in the tray menu)
+
+
+if __name__ == "__main__":
+    main()

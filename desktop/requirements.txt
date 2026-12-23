@@ -1,0 +1,6 @@
+# The desktop app: the backend's packages plus the built-in Postgres, the window, the tray icon and the packager.
+-r ../backend/requirements.txt
+pgserver==0.1.4
+pywebview==6.2.1
+pystray==0.19.5
+pyinstaller==6.22.3

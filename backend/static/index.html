@@ -6,11 +6,17 @@
   :root {
     --bg: #ffffff; --surface: #f6f7f9; --fg: #1b1b1b; --muted: #6b7280;
     --line: #d9dce1; --accent: #3b6fd4; --accent-fg: #ffffff; --good: #2f9e5b; --bad: #d4543b;
+    --line-strong: #b9bec7;
+    --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' fill='none' stroke='%236b7280' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    color-scheme: light dark;                       /* native menus, scrollbars and pickers match the theme */
+    accent-color: var(--accent);                    /* checkboxes and radios */
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #131417; --surface: #1c1e22; --fg: #e8e8e8; --muted: #9aa0aa;
       --line: #2e3138; --accent: #6b94ee; --accent-fg: #101114; --good: #4cc283; --bad: #ee7a62;
+      --line-strong: #474b54;
+      --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' fill='none' stroke='%239aa0aa' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
     }
   }
   * { box-sizing: border-box; }
@@ -24,14 +30,26 @@
   .muted { color: var(--muted); }
   .row { display: flex; align-items: center; gap: .5rem; margin: .5rem 0; }
   .row > label { min-width: 70px; color: var(--muted); }
-  .row > input[type=text], .row > input[type=date], .row > select { flex: 1; }
+  .row > input[type=text], .row > input[type=date], .row > select, .row > .dd { flex: 1; }
   .end { justify-content: flex-end; }
 
   input, select, button {
     font: inherit; color: var(--fg); background: var(--bg);
     border: 1px solid var(--line); border-radius: 6px; padding: .4rem .65rem;
   }
-  input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  input:focus, select:focus, .dd-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+  select {
+    -webkit-appearance: none; appearance: none;
+    background: var(--bg) var(--chevron) no-repeat right .55rem center / .75rem;
+    padding-right: 1.9rem; line-height: 1.25; min-height: 2.1rem;
+    text-overflow: ellipsis; white-space: nowrap; overflow: hidden; cursor: pointer;
+    transition: border-color .15s ease-out;
+  }
+  select:hover:not(:disabled), input:hover:not(:disabled):not([type=checkbox]):not([type=radio]) { border-color: var(--line-strong); }
+  select:disabled { cursor: default; opacity: .55; }
+  select option, select optgroup { background: var(--bg); color: var(--fg); }
+  input[type=text], input[type=password], input[type=search], input[type=date], input[type=number], button { min-height: 2.1rem; }
+  ::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); }
   button { cursor: pointer; }
   button:hover { background: var(--surface); }
   button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
@@ -96,6 +114,53 @@
   .character-picker input[type=checkbox] { margin: 0; flex-shrink: 0; }
 
   /* page title and tool row */
+  /* settings */
+  #topnav a[data-nav="settings"] { margin-left: auto; }
+  #settingsPage { max-width: 760px; }
+  #settingsPage h1 { font-size: 1.3rem; margin: 1.4rem 0 1.2rem; }
+  .set-group { margin: 0 0 2rem; }
+  .set-group h2 { font-size: .95rem; font-weight: 600; margin: 0 0 .5rem; }
+  .set-rows { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+  .set-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 1.5rem; align-items: center; padding: .9rem 1rem; }
+  .set-row + .set-row { border-top: 1px solid var(--line); }
+  .set-label label, .set-label .t { font-weight: 500; display: block; }
+  .set-label p { margin: .15rem 0 0; color: var(--muted); font-size: .85rem; line-height: 1.4; }
+  .set-control { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .5rem; min-width: 0; }
+  .set-control select, .set-control .dd { width: 100%; max-width: 20rem; }
+  .set-control input[type=password] { flex: 1; min-width: 10rem; max-width: 16rem; }
+  .set-path { font: .85rem/1.3 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--fg); overflow-wrap: anywhere; text-align: right; flex: 1 1 100%; }
+  .set-status { font-size: .85rem; color: var(--muted); flex: 1 1 100%; text-align: right; min-height: 1.2em; }
+  .set-status.ok { color: var(--good); }
+  .set-status.err { color: var(--bad); }
+  @media (max-width: 640px) {
+    .set-row { grid-template-columns: 1fr; gap: .6rem; }
+    .set-control, .set-path, .set-status { justify-content: flex-start; text-align: left; }
+  }
+  /* on/off switch: a checkbox drawn as a track and knob */
+  input.switch {
+    -webkit-appearance: none; appearance: none; position: relative; flex: none;
+    width: 2.4rem; height: 1.4rem; min-height: 0; padding: 0; margin: 0; border-radius: 999px;
+    border: 1px solid var(--line-strong); background: var(--line); cursor: pointer;
+    transition: background .18s ease-out, border-color .18s ease-out;
+  }
+  input.switch::after {
+    content: ""; position: absolute; top: 2px; left: 2px; width: calc(1.4rem - 6px); height: calc(1.4rem - 6px);
+    border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.3);
+    transition: transform .18s cubic-bezier(.2, .8, .2, 1);
+  }
+  input.switch:checked { background: var(--accent); border-color: var(--accent); }
+  input.switch:checked::after { transform: translateX(1rem); }
+  input.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) { input.switch, input.switch::after { transition: none; } }
+
+  /* desktop app: auto-import from the Slippi folder */
+  #autoPanel { align-items: center; gap: .6rem; }
+  #autoPanel .auto-actions { margin-left: auto; display: flex; gap: .4rem; }
+  #autoFolder { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 28rem; }
+  .auto-dot { width: .55rem; height: .55rem; border-radius: 50%; background: var(--muted); flex-shrink: 0; }
+  .auto-dot.on { background: var(--good); }
+  #autoRecent { flex-basis: 100%; font-size: .85rem; }
+  #autoRecent:empty { display: none; }
   /* My Hub: whose games you're browsing, and a searchable list of everyone else */
   #who { margin-top: 1rem; }
   #whoBar { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
@@ -131,8 +196,9 @@
     border-radius: 99px; color: var(--muted); margin-left: .4rem; vertical-align: middle;
   }
 
-  textarea { width: 100%; min-height: 90px; font: 13px/1.4 ui-monospace, monospace; color: var(--fg);
-             background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: .5rem; }
+  textarea { width: 100%; min-height: 4.5rem; font: inherit; color: var(--fg); resize: vertical;
+             background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: .5rem .65rem; }
+  textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
   #pager { display: flex; align-items: center; justify-content: space-between; margin-top: .8rem; color: var(--muted); }
   #pager .pages { display: flex; align-items: center; gap: .6rem; }
   #bar {
@@ -161,7 +227,7 @@
   button.on { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
   button.ghost { border-color: transparent; color: var(--muted); }
   .dfilters { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .2rem 0 .6rem; }
-  .dfilters select { max-width: 14rem; }
+  .dfilters select, .dfilters .dd { max-width: 14rem; }
   .seg { display: inline-flex; }
   .seg button { border-radius: 0; }
   .seg button:first-child { border-radius: 6px 0 0 6px; }
@@ -189,7 +255,8 @@
   .vhead h3 { margin: 0; font-size: 1rem; }
   .vhead .s { font-size: .83rem; color: var(--muted); }
   .vctl { display: flex; gap: .35rem; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
-  .vctl select, .vctl button { font-size: .8rem; padding: .2rem .45rem; }
+  .vctl select, .vctl button, .vctl .dd-btn { font-size: .8rem; padding: .2rem .45rem; min-height: 1.8rem; }
+  .vctl .dd-btn { padding-right: 1.6rem; }
   .vbody { position: relative; }
   .vempty { color: var(--muted); font-size: .9rem; padding: 1.2rem 0; }
   .vtable { font-size: .86rem; }
@@ -262,7 +329,7 @@
   /* explorer */
   #explorePanel { margin: .2rem 0 1rem; }
   #explorePanel .exrow { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .45rem 0; }
-  #explorePanel select { max-width: 15rem; }
+  #explorePanel select, #explorePanel .dd { max-width: 15rem; }
   #explorePanel .exrow > label { font-size: .85rem; color: var(--muted); display: inline-flex; align-items: center; gap: .35rem; }
   #explorePanel input[type=number] { width: 4.5rem; }
   #exSummary { margin: .6rem 0 .2rem; font-size: .92rem; }
@@ -285,7 +352,7 @@
     border: 1px solid var(--line); border-radius: 6px; background: var(--surface); font-size: .85rem; }
   .vset button, .vmark button.x { border: 0; background: none; padding: 0 .2rem; cursor: pointer; color: var(--muted); }
   .vmark { display: grid; grid-template-columns: 6rem 1fr 1.3fr auto; gap: .4rem; margin: .3rem 0; align-items: center; }
-  .vmark select { min-width: 0; }
+  .vmark select, .vmark .dd { min-width: 0; }
   /* video player: big inside the page; floats in the corner when you leave the page or scroll past it */
   #dock { margin: 0 0 1.2rem; }
   #dock:empty, #dock:has(> #player[hidden]) { margin: 0; }
@@ -304,6 +371,80 @@
   #player.float .player-head { padding: .25rem .35rem .25rem .7rem; font-size: .85rem; }
   #player.float #playerTitle { font-weight: 500; }
   #player.float #playerMarks, #player.float #pPop, #player:not(.float) #pDock { display: none; }
+
+  /* dropdowns: the native <select> stays in the page (it holds the value); this button and list draw it */
+  .dd { position: relative; display: inline-flex; min-width: 0; vertical-align: middle; }
+  .dd > select.dd-native { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none; }
+  .dd-btn {
+    display: grid; grid-template-columns: minmax(0, max-content); align-items: center;
+    width: 100%; min-width: 0; min-height: 2.1rem; text-align: left; line-height: 1.25;
+    background: var(--bg) var(--chevron) no-repeat right .55rem center / .75rem; padding-right: 1.9rem;
+    transition: border-color .15s ease-out;
+  }
+  .dd-btn:hover:not(:disabled) { background-color: var(--bg); border-color: var(--line-strong); }
+  .dd-btn[aria-expanded=true] { border-color: var(--accent); }
+  .dd-btn .dd-val, .dd-btn .dd-size { grid-area: 1 / 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dd-btn .dd-size { visibility: hidden; height: 0; }
+  #ddPop {
+    position: fixed; inset: auto; margin: 0; z-index: 300; min-width: 10rem; max-width: min(28rem, 92vw);
+    padding: .3rem; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--fg);
+    box-shadow: 0 10px 30px rgba(0,0,0,.22); display: none; flex-direction: column; overflow: hidden;
+  }
+  #ddPop.open { display: flex; }
+  #ddPop input { margin: .1rem .1rem .3rem; min-height: 2rem; }
+  #ddList { list-style: none; margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; }
+  #ddList li { padding: .38rem .6rem .38rem 1.7rem; border-radius: 6px; cursor: pointer; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; position: relative; }
+  #ddList li.on { background: var(--surface); }
+  #ddList li[aria-selected=true] { font-weight: 600; }
+  #ddList li[aria-selected=true]::before { content: ""; position: absolute; left: .65rem; top: 50%; width: .4rem; height: .7rem;
+    border: solid var(--accent); border-width: 0 2px 2px 0; transform: translateY(-65%) rotate(45deg); }
+  #ddList li[aria-disabled=true] { color: var(--muted); cursor: default; }
+  #ddList li mark { background: none; color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+  #ddList li.none { color: var(--muted); cursor: default; padding-left: .6rem; }
+  @media (prefers-color-scheme: dark) { #ddPop { box-shadow: 0 10px 30px rgba(0,0,0,.55); } }
+
+  /* undo bar: deleting happens a few seconds later, so it can be taken back */
+  #toast {
+    position: fixed; left: 50%; bottom: 1.2rem; transform: translateX(-50%); z-index: 250; display: none;
+    align-items: center; gap: .8rem; padding: .55rem .6rem .55rem 1rem; border-radius: 10px;
+    background: var(--fg); color: var(--bg); box-shadow: 0 8px 24px rgba(0,0,0,.25); max-width: 92vw;
+  }
+  #toast.show { display: flex; }
+  body:has(#bar[style*=flex]) #toast { bottom: 4.6rem; }
+  #toast button { background: transparent; color: inherit; border-color: color-mix(in srgb, var(--bg) 40%, transparent); font-weight: 600; }
+  #toast button:hover { background: color-mix(in srgb, var(--bg) 14%, transparent); }
+  #toastText { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* keyboard: the row j/k moved to */
+  tbody tr.kfocus { box-shadow: inset 3px 0 0 var(--accent); background: var(--surface); }
+  #keys table { font-size: .9rem; }
+  #keys td { padding: .3rem .4rem; }
+  kbd { font: .8rem ui-monospace, SFMono-Regular, Menlo, monospace; padding: .05rem .35rem; border: 1px solid var(--line);
+    border-bottom-width: 2px; border-radius: 4px; background: var(--surface); }
+
+  /* notes on sets and games */
+  #setNotesWrap { margin: 0 0 .8rem; }
+  #setNotesWrap textarea { min-height: 3rem; }
+  .notes-status { font-size: .8rem; color: var(--muted); min-height: 1.1em; }
+  tr.gnote td { border-top: 0; padding-top: 0; }
+  tr.gnote textarea { min-height: 2.6rem; margin: .1rem 0 .2rem; }
+  .gnote-text { white-space: pre-wrap; font-size: .9rem; color: var(--muted); }
+
+  /* head to head */
+  #h2hPage h1 { font-size: 1.3rem; margin: 1.2rem 0 .2rem; }
+  #h2hPage .h2h-sub { color: var(--muted); margin-bottom: 1rem; }
+  .strip { display: flex; flex-wrap: wrap; gap: 3px; }
+  .strip i { width: 14px; height: 14px; border-radius: 3px; display: inline-block; }
+  .strip i.w { background: var(--win); } .strip i.l { background: var(--loss); } .strip i.n { background: var(--mid); }
+  .gdots { display: inline-flex; gap: 3px; margin-left: .4rem; vertical-align: middle; }
+  .gdots i { width: 9px; height: 9px; border-radius: 50%; }
+  .gdots i.w { background: var(--win); } .gdots i.l { background: var(--loss); } .gdots i.n { background: var(--mid); }
+  .vs2 { display: grid; grid-template-columns: minmax(8rem, 1.2fr) 1fr 1fr; gap: .1rem .8rem; font-size: .9rem; align-items: center; }
+  .vs2 .h { font-size: .78rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .vs2 .n { text-align: right; font-variant-numeric: tabular-nums; }
+  .vs2 .best { font-weight: 600; }
+  .vs2 > span { padding: .3rem 0; border-bottom: 1px solid var(--line); }
 </style>
 
 <h1>Slippi Replay Hub</h1>
@@ -312,8 +453,8 @@
   <div id="player" hidden>
     <div class="player-head">
       <span id="playerTitle"></span>
-      <button id="pDock" title="Expand back into the page">&#x2922; Expand</button>
-      <button id="pPop" title="Keep watching in a small player while you browse">Pop out</button>
+      <button id="pDock" title="Expand">&#x2922; Expand</button>
+      <button id="pPop" title="Mini player">Pop out</button>
       <button id="pClose" class="x" title="Close">&times;</button>
     </div>
     <iframe id="playerFrame" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>
@@ -324,11 +465,11 @@
 <div class="panel" id="uploadPanel">
   <input type="file" id="files" multiple accept=".slp,.zip">
   <button id="up">Upload</button>
-  <label class="muted"><input type="checkbox" id="skipEmpty" checked> Skip empty replays (games that recorded no data)</label>
+  <label class="muted"><input type="checkbox" id="skipEmpty" checked> Skip empty replays</label>
   <span id="st" class="muted"></span>
   <div id="zipOpts" class="zip-options" style="display:none">
-  <span class="muted">Zip files keep only your sets, unless you tick "Import every set". With a tag, only sets where someone has that exact tag count (characters and colors then narrow it down). With no tag, any set with your character in your colors counts:</span>
-  <input type="text" id="ztags" placeholder="'KBK, MCK, etc.'">
+  <span class="muted">Zips: your tag or character</span>
+  <input type="text" id="ztags" placeholder="KBK, MCK">
   <details class="character-dropdown" id="charDropdown">
     <summary id="charSummary">Select your character(s)</summary>
     <div id="zchars" class="character-picker">
@@ -372,6 +513,7 @@
     <label>Show <select id="exGroup"></select></label>
     <label>Sort <select id="exSort"></select></label>
     <button id="exReset" class="ghost">Reset</button>
+    <button id="exCsv">Export CSV</button>
   </div>
   <div class="exrow">
     <select id="exOpp" aria-label="Opponent"></select>
@@ -396,7 +538,7 @@
     <summary id="sCharSummary">Any character</summary>
     <div id="schars" class="character-picker"></div>
   </details>
-  <select id="sidmode" title="Tag: the in-game tag (offline sets). Code: the Slippi connect code (online).">
+  <select id="sidmode" title="Tag or connect code">
     <option value="tag">Tag (offline)</option>
     <option value="code">Code (online)</option>
   </select>
@@ -404,6 +546,18 @@
   <select id="stage"><option value="">Any stage</option></select>
   <select id="evt"><option value="">Any event</option></select>
   <label><input type="checkbox" id="unsorted"> No set yet</label>
+</div>
+
+<div class="panel" id="autoPanel" style="display:none" aria-live="polite">
+  <span class="auto-dot" id="autoDot"></span>
+  <span id="autoText"></span>
+  <span class="muted" id="autoFolder"></span>
+  <span class="auto-actions">
+    <button id="autoToggle"></button>
+    <button id="autoFolderBtn">Settings</button>
+    <button id="autoScan" title="Import missing replays">Import all</button>
+  </span>
+  <div id="autoRecent" class="muted"></div>
 </div>
 
 <div id="who" style="display:none">
@@ -421,6 +575,7 @@
 
 <nav id="crumbs"></nav>
 <div id="tools"></div>
+<div id="notesBox"></div>
 
 <table id="listTable">
   <thead><tr><th><th>Name<th>Details<th>Date<th></tr></thead>
@@ -428,8 +583,139 @@
 </table>
 <div id="pager"></div>
 
+<div id="settingsPage" style="display:none">
+  <h1>Settings</h1>
+
+  <section class="set-group" aria-labelledby="sgYou">
+    <h2 id="sgYou">You</h2>
+    <div class="set-rows">
+      <div class="set-row">
+        <div class="set-label"><label for="setMe">Your player</label>
+          <p>Stats are from this player's side</p></div>
+        <div class="set-control"><select id="setMe"></select>
+          <span class="set-status" id="setMeStatus" aria-live="polite"></span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="set-group" aria-labelledby="sgReplays" data-desktop>
+    <h2 id="sgReplays">Replays</h2>
+    <div class="set-rows">
+      <div class="set-row">
+        <div class="set-label"><span class="t">Slippi replay folder</span>
+          <p>Includes subfolders</p></div>
+        <div class="set-control"><span class="set-path" id="setFolder"></span>
+          <button id="setFolderBtn">Choose folder…</button>
+          <span class="set-status" id="setFolderStatus" aria-live="polite"></span></div>
+      </div>
+      <div class="set-row">
+        <div class="set-label"><label for="setAuto">Auto-import</label>
+          <p>New games go to To review</p></div>
+        <div class="set-control"><input type="checkbox" class="switch" id="setAuto" role="switch"></div>
+      </div>
+      <div class="set-row">
+        <div class="set-label"><span class="t">Replays already in the folder</span>
+          <p>Imports anything not here yet</p></div>
+        <div class="set-control"><button id="setScan">Import all</button>
+          <span class="set-status" id="setScanStatus" aria-live="polite"></span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="set-group" aria-labelledby="sgPlayback" data-desktop>
+    <h2 id="sgPlayback">Watch in Dolphin</h2>
+    <div class="set-rows">
+      <div class="set-row">
+        <div class="set-label"><span class="t">Slippi Dolphin</span>
+          <p>The playback Dolphin from the Slippi Launcher</p></div>
+        <div class="set-control"><span class="set-path" id="setDolphin"></span>
+          <button id="setDolphinBtn">Choose…</button><button id="setDolphinReset" class="ghost">Use the Launcher's</button></div>
+      </div>
+      <div class="set-row">
+        <div class="set-label"><span class="t">Melee ISO</span>
+          <p>NTSC 1.02</p></div>
+        <div class="set-control"><span class="set-path" id="setIso"></span>
+          <button id="setIsoBtn">Choose…</button><button id="setIsoReset" class="ghost">Use the Launcher's</button>
+          <span class="set-status" id="setPlayStatus" aria-live="polite"></span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="set-group" aria-labelledby="sgApp" data-desktop>
+    <h2 id="sgApp">App</h2>
+    <div class="set-rows">
+      <div class="set-row">
+        <div class="set-label"><label for="setNotify">Notify on import</label>
+          <p>A notification with the result of each game</p></div>
+        <div class="set-control"><input type="checkbox" class="switch" id="setNotify" role="switch"></div>
+      </div>
+      <div class="set-row">
+        <div class="set-label"><label for="setLogin">Open at login</label>
+          <p>Starts in the menu bar so auto-import is always on</p></div>
+        <div class="set-control"><input type="checkbox" class="switch" id="setLogin" role="switch">
+          <span class="set-status" id="setLoginStatus" aria-live="polite"></span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="set-group" aria-labelledby="sgStartgg">
+    <h2 id="sgStartgg">start.gg</h2>
+    <div class="set-rows">
+      <div class="set-row">
+        <div class="set-label"><label for="setToken">API token</label>
+          <p>Fills in event names and dates · start.gg › Developer settings</p></div>
+        <div class="set-control" id="setTokenControl">
+          <input type="password" id="setToken" autocomplete="off" spellcheck="false">
+          <button id="setTokenSave" class="primary">Save</button>
+          <button id="setTokenRemove">Remove</button>
+          <span class="set-status" id="setTokenStatus" aria-live="polite"></span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="set-group" aria-labelledby="sgStorage" data-desktop>
+    <h2 id="sgStorage">Storage</h2>
+    <div class="set-rows">
+      <div class="set-row">
+        <div class="set-label"><span class="t">Data folder</span>
+          <p>Database and replays</p></div>
+        <div class="set-control"><span class="set-path" id="setData"></span>
+          <button id="setDataBtn">Show in Finder</button></div>
+      </div>
+      <div class="set-row">
+        <div class="set-label"><span class="t">Backups</span>
+          <p>The database is copied here once a day · replays are kept 30 days after you delete them</p></div>
+        <div class="set-control"><button id="setBackupNow">Back up now</button>
+          <span class="set-status" id="setBackupStatus" aria-live="polite"></span></div>
+      </div>
+      <div class="set-row">
+        <div class="set-label"><label for="setRestorePick">Restore</label>
+          <p>Replaces everything with a backup · what's here now is backed up first</p></div>
+        <div class="set-control"><select id="setRestorePick"></select><button id="setRestore">Restore</button>
+          <span class="set-status" id="setRestoreStatus" aria-live="polite"></span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="set-group" aria-labelledby="sgAbout">
+    <h2 id="sgAbout">About</h2>
+    <div class="set-rows">
+      <div class="set-row">
+        <div class="set-label"><span class="t">Version</span></div>
+        <div class="set-control"><span id="setVersion" class="muted"></span>
+          <button id="setUpdate" data-desktop>Check for updates</button>
+          <span class="set-status" id="setUpdateStatus" aria-live="polite" data-desktop></span></div>
+      </div>
+      <div class="set-row">
+        <div class="set-label"><span class="t">Keyboard shortcuts</span></div>
+        <div class="set-control"><button data-keys>Show</button></div>
+      </div>
+    </div>
+  </section>
+</div>
+
 <div id="dataPage" style="display:none">
-  <div id="dEmpty" class="dnote" style="display:none">No games found for you yet. On My Hub, choose which player is you ("That's me"), and type your player name for your side when adding games to sets.</div>
+  <div id="dEmpty" class="dnote" style="display:none">No games for you yet. Set your player in Settings</div>
 
   <div class="dfilters" role="group" aria-label="Filters for every chart on this page">
     <select id="fopp" aria-label="Opponent"></select>
@@ -457,13 +743,15 @@
     <section class="vcard wide" id="cHeat"></section>
     <section class="vcard" id="cMargins"></section>
     <section class="vcard" id="cLengths"></section>
-    <section class="vcard wide" id="cOpponents"></section>
+    <section class="vcard wide" id="cTech"></section>
+    <section class="vcard" id="cKills"></section>
     <section class="vcard" id="cRecent"></section>
+    <section class="vcard wide" id="cOpponents"></section>
     <section class="vcard" id="cChars"></section>
   </div>
 
   <h2>Predictor</h2>
-  <div class="muted">Estimates your chance in each game and the likely score. Leave anything blank to ignore it.</div>
+  <div class="muted">Blank fields are ignored</div>
   <div class="dfilters">
     <select id="popp"></select>
     <select id="pmine"></select>
@@ -474,10 +762,14 @@
   </div>
   <div id="prediction"></div>
 </div>
+<div id="h2hPage" style="display:none"></div>
 <div id="vtip" role="tooltip" hidden></div>
+<div id="toast" role="status" aria-live="polite"><span id="toastText"></span><button id="toastUndo">Undo</button></div>
+<div id="ddPop"><input type="search" id="ddQ" placeholder="Search" autocomplete="off" aria-label="Search options"><ul id="ddList" role="listbox"></ul></div>
 <div id="bar">
   <span id="cnt" class="muted"></span>
   <button id="bSet" class="primary">Add games to set</button>
+  <button id="bWatch" hidden>Watch</button>
   <button id="bDownload">Download</button>
   <button id="bShare">Share link</button>
   <button id="bDelete">Delete</button>
@@ -500,7 +792,7 @@
     <div class="row"><label>Set</label><select id="oset"></select></div>
   </div>
   <h4 style="margin:1rem 0 0">Players</h4>
-  <div class="muted">Tags are only labels from the replay. Pick or type the real player for each side.</div>
+  <div class="muted">Pick the player for each side</div>
   <div id="sides"></div>
   <datalist id="pl"></datalist>
   <div class="row end"><button id="scancel">Cancel</button><button id="ssave" class="primary">Save</button></div>
@@ -508,7 +800,7 @@
 
 <dialog id="evd">
   <h3>Edit event</h3>
-  <div class="muted">Applies to every set from this event.</div>
+  <div class="muted">Applies to every set in this event</div>
   <div class="row"><label>Name</label><input type="text" id="evn"></div>
   <div class="row"><label>Link</label><input type="text" id="evu" placeholder="start.gg/parry.gg link"></div>
   <div class="row end"><button id="evcancel">Cancel</button><button id="evsave" class="primary">Save</button></div>
@@ -535,17 +827,17 @@
     <label style="min-width:0;color:inherit"><input type="radio" name="vkind" value="coaching"> Coaching session</label>
     <label style="min-width:0;color:inherit"><input type="radio" name="vkind" value="vod"> Set recording (VOD)</label>
   </div>
-  <div class="row"><label>YouTube</label><input type="text" id="vurl" placeholder="Paste a YouTube link (unlisted is fine)"></div>
-  <div class="row"><label>Title</label><input type="text" id="vtitle" placeholder="Filled in from YouTube if left blank"></div>
+  <div class="row"><label>YouTube</label><input type="text" id="vurl" placeholder="YouTube link"></div>
+  <div class="row"><label>Title</label><input type="text" id="vtitle" placeholder="Optional"></div>
   <div class="row"><label>Date</label><input type="date" id="vdate"></div>
   <div class="row" id="vcoachRow"><label>Coach</label><input type="text" id="vcoach" placeholder="Who coached you"></div>
-  <div class="row"><label>Notes</label><textarea id="vnotes" placeholder="What you went over, what to work on"></textarea></div>
+  <div class="row"><label>Notes</label><textarea id="vnotes" placeholder="Notes"></textarea></div>
 
   <h4 style="margin:1rem 0 .2rem">Sets</h4>
   <div class="muted" id="vsetsHelp"></div>
   <div id="vsets"></div>
   <div class="row">
-    <input type="text" id="vsetq" list="vsetlist" placeholder="Add a set: start typing its name or event" style="flex:1">
+    <input type="text" id="vsetq" list="vsetlist" placeholder="Add a set" style="flex:1">
     <datalist id="vsetlist"></datalist>
   </div>
   <details id="vnewset">
@@ -556,7 +848,7 @@
   </details>
 
   <h4 style="margin:1rem 0 .2rem">Timestamps</h4>
-  <div class="muted">Point each one at a game, or at "a game with no replay" when you only have the video.</div>
+  
   <div id="vmarks"></div>
   <div class="row">
     <button id="vaddmark">Add timestamp</button>
@@ -565,6 +857,21 @@
   <div class="row end"><button id="vcancel">Cancel</button><button id="vsave" class="primary">Save</button></div>
 </dialog>
 
+<dialog id="keys" aria-labelledby="keysHead">
+  <h3 id="keysHead">Keyboard shortcuts</h3>
+  <table><tbody>
+    <tr><td><kbd>/</kbd></td><td>Search</td></tr>
+    <tr><td><kbd>j</kbd> <kbd>k</kbd></td><td>Next or previous row</td></tr>
+    <tr><td><kbd>x</kbd></td><td>Select the row</td></tr>
+    <tr><td><kbd>Enter</kbd></td><td>Open the row</td></tr>
+    <tr><td><kbd>n</kbd></td><td>Note on the row's game</td></tr>
+    <tr><td><kbd>w</kbd></td><td>Watch the row's game in Dolphin</td></tr>
+    <tr><td><kbd>g</kbd> then <kbd>h</kbd> <kbd>r</kbd> <kbd>a</kbd> <kbd>e</kbd> <kbd>d</kbd> <kbd>s</kbd></td><td>My Hub · To review · All games · Explorer · Data · Settings</td></tr>
+    <tr><td><kbd>Esc</kbd></td><td>Close a dialog or the video</td></tr>
+    <tr><td><kbd>?</kbd></td><td>These shortcuts</td></tr>
+  </tbody></table>
+  <div class="row end"><button id="keysClose">Close</button></div>
+</dialog>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -574,9 +881,49 @@ const get = url => fetch(url).then(r => r.json());
 const api = (url, body, method = "POST") =>
   fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
     .then(r => r.json());
+// like api(), but throws the server's message on an error, and finishes even if the page is closing
+const send = (url, method = "POST", body) =>
+  fetch(url, { method, keepalive: true, headers: body === undefined ? {} : { "Content-Type": "application/json" },
+               body: body === undefined ? undefined : JSON.stringify(body) })
+    .then(async r => {
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Something went wrong");
+      return d;
+    });
+
+// ---------- remembered between launches (localStorage) ----------
+function storeGet(key, fallback) {
+  try { const v = localStorage.getItem("srh." + key); return v === null ? fallback : JSON.parse(v); } catch { return fallback; }
+}
+function storeSet(key, value) { try { localStorage.setItem("srh." + key, JSON.stringify(value)); } catch { /* private mode */ } }
+
+// ---------- where you are: kept in the address bar, so Back and Forward work ----------
+const MODES = ["library", "pipeline", "videos", "search", "explore", "shares", "data", "settings", "set", "h2h"];
+function readHash() {
+  try {
+    const v = location.hash.length > 1 ? JSON.parse(decodeURIComponent(location.hash.slice(1))) : null;
+    return v && MODES.includes(v.mode) ? v : null;
+  } catch { return null; }
+}
+const viewForUrl = v => { const { back, ...rest } = v; return rest; };
+let urlReplace = true;                              // the first render and Back/Forward don't add a history entry
+function syncUrl() {
+  const plain = viewForUrl(view), h = "#" + encodeURIComponent(JSON.stringify(plain));
+  if (location.hash !== h) history[urlReplace ? "replaceState" : "pushState"](null, "", h);
+  urlReplace = false;
+  storeSet("view", plain);
+}
+addEventListener("popstate", async () => {
+  const v = readHash();
+  if (!v) return;
+  view = v;
+  urlReplace = true;
+  await prepareView();
+  render();
+});
 
 // ---------- state ----------
-let view = { mode: "library" };
+let view = readHash() || (s => s && MODES.includes(s.mode) ? s : null)(storeGet("view", null)) || { mode: "library" };
 let games, sides, players;                         // filled in when a page or dialog opens
 let editId, editSource;
 const PAGE_SIZE = 50;
@@ -588,8 +935,8 @@ let pending = 0;
 const PIPELINE_PAGE = 20;                          // likely sets shown per page on the To review tab
 
 // ---------- top navigation ----------
-const NAV = { home: "My Hub", pipeline: "To review", coaching: "Coaching", vods: "VODs", all: "All games", explore: "Explorer", shares: "Shared links", data: "Data" };
-const TAB_OF = { library: "home", pipeline: "pipeline", search: "all", explore: "explore", shares: "shares", data: "data" };
+const NAV = { home: "My Hub", pipeline: "To review", coaching: "Coaching", vods: "VODs", all: "All games", explore: "Explorer", shares: "Shared links", data: "Data", settings: "Settings" };
+const TAB_OF = { library: "home", pipeline: "pipeline", search: "all", explore: "explore", shares: "shares", data: "data", settings: "settings" };
 function renderNav() {
   const on = view.mode === "videos" ? (view.kind === "coaching" ? "coaching" : "vods") : TAB_OF[view.mode];
   $("topnav").innerHTML = Object.entries(NAV).map(([k, label]) =>
@@ -600,6 +947,330 @@ async function refreshPending() {                  // the number of games waitin
   try { pending = (await get("/api/pipeline/count")).games; } catch { return; }
   renderNav();
 }
+
+
+// ---------- undo bar ----------
+// A delete or merge waits a few seconds before it's sent, so it can be taken back. Its rows disappear at once.
+const hiddenKeys = new Set();                      // "game:12", "set:3", "video:4", "share:2", "review:*"
+let undoJob = null;
+function toastShow(text, undoable, ms) {
+  $("toastText").textContent = text;
+  $("toastUndo").hidden = !undoable;
+  $("toast").classList.add("show");
+  clearTimeout(toastShow.timer);
+  if (ms) toastShow.timer = setTimeout(() => $("toast").classList.remove("show"), ms);
+}
+const toastHide = () => $("toast").classList.remove("show");
+function notify(text) {                            // a short message, nothing to undo
+  if (undoJob) undoJob.run();
+  toastShow(text, false, 3500);
+}
+function later(text, commit, keys = [], onUndo) {
+  if (undoJob) undoJob.run();                      // one at a time: the previous one goes through now
+  const job = { done: false };
+  const finish = () => {
+    job.done = true;
+    clearTimeout(job.timer);
+    if (undoJob === job) { undoJob = null; toastHide(); }
+    keys.forEach(k => hiddenKeys.delete(k));
+  };
+  job.run = async () => {
+    if (job.done) return;
+    finish();
+    try { await commit(); } catch (e) { alert(e.message); }
+    refreshPending();
+    render();
+  };
+  job.undo = () => {
+    if (job.done) return;
+    finish();
+    onUndo?.();
+    render();
+  };
+  keys.forEach(k => { hiddenKeys.add(k); selection.delete(k); });
+  undoJob = job;
+  toastShow(text, true);
+  job.timer = setTimeout(job.run, 6000);
+  hidePending();
+  updateBar();
+}
+function saved(text, undo) {                       // already done; Undo reverses it
+  if (undoJob) undoJob.run();
+  const job = { done: false };
+  job.run = () => { job.done = true; if (undoJob === job) { undoJob = null; toastHide(); } };
+  job.undo = async () => {
+    if (job.done) return;
+    job.run();
+    try { await undo(); } catch (e) { alert(e.message); }
+    refreshPending();
+    render();
+  };
+  undoJob = job;
+  toastShow(text, true);
+  setTimeout(job.run, 8000);
+}
+$("toastUndo").onclick = () => undoJob?.undo();
+addEventListener("pagehide", () => undoJob?.run());   // closing the window: let it go through (keepalive)
+
+function hidePending() {
+  const rows = [...$("list").rows];
+  rows.forEach(tr => tr.hidden = false);
+  for (const key of hiddenKeys) {
+    const [kind, id] = key.split(":");
+    if (kind === "review") { rows.forEach(tr => tr.hidden = true); continue; }
+    const q = kind === "video" ? `[data-vdel="${id}"]` : kind === "share" ? `[data-revoke="${id}"]`
+      : `.pick[data-k="${kind}"][data-id="${id}"]`;
+    $("list").querySelectorAll(q).forEach(el => {
+      const tr = el.closest("tr");
+      tr.hidden = true;
+      const next = tr.nextElementSibling;
+      if (next && (next.classList.contains("vsub") || next.classList.contains("gnote"))) next.hidden = true;
+    });
+  }
+  $("list").querySelectorAll("tr[data-ghead]").forEach(head => {      // a likely set with every game gone
+    const boxes = groupBoxes(head.dataset.ghead);
+    head.hidden = boxes.length > 0 && boxes.every(c => c.closest("tr").hidden);
+  });
+}
+
+// ---------- dropdowns ----------
+// Every <select> gets a button and a list drawn like the rest of the page. The <select> itself stays
+// (hidden) and keeps the value, so code that reads or sets .value, and "change" listeners, work as before.
+const DD = { sel: null, shown: [], idx: 0, typed: "", typedAt: 0 };
+const ddPop = $("ddPop");
+if (ddPop.showPopover) ddPop.popover = "manual";  // the top layer: above dialogs too
+const nativeValue = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
+const nativeIndex = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "selectedIndex");
+const fold = t => t.normalize("NFKC").toLocaleLowerCase();
+
+function ddLabelText(sel) {
+  if (sel.getAttribute("aria-label")) return sel.getAttribute("aria-label");
+  const lab = sel.id && document.querySelector(`label[for="${sel.id}"]`) || sel.closest("label");
+  return lab ? [...lab.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join(" ").trim() : "";
+}
+function enhanceSelect(sel) {
+  if (sel._dd || sel.multiple || sel.size > 1) return;
+  const wrap = document.createElement("span");
+  wrap.className = "dd";
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "dd-btn";
+  btn.setAttribute("aria-haspopup", "listbox");
+  btn.setAttribute("aria-expanded", "false");
+  sel.before(wrap);
+  wrap.append(btn, sel);                           // the button first, so a wrapping <label> activates it
+  sel.classList.add("dd-native");
+  sel.tabIndex = -1;
+  sel.setAttribute("aria-hidden", "true");
+  sel._dd = { wrap, btn, sizes: null };
+  Object.defineProperty(sel, "value", { configurable: true,
+    get() { return nativeValue.get.call(this); }, set(v) { nativeValue.set.call(this, v); ddSync(this); } });
+  Object.defineProperty(sel, "selectedIndex", { configurable: true,
+    get() { return nativeIndex.get.call(this); }, set(v) { nativeIndex.set.call(this, v); ddSync(this); } });
+  new MutationObserver(() => ddSync(sel)).observe(sel, { childList: true, subtree: true, attributes: true, characterData: true });
+  btn.addEventListener("click", () => DD.sel === sel ? ddClose() : ddOpen(sel));
+  btn.addEventListener("keydown", e => {
+    if (["ArrowDown", "ArrowUp", "Enter", " "].includes(e.key)) { e.preventDefault(); ddOpen(sel); }
+    else if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); ddOpen(sel, e.key); }
+  });
+  ddSync(sel);
+}
+function ddSync(sel) {
+  const d = sel._dd;
+  if (!d) return;
+  const opt = sel.selectedOptions[0], text = opt ? opt.textContent : "";
+  // every option's text sits invisibly under the value, so the button is as wide as the widest one (like a <select>)
+  const sizes = [...sel.options].map(o => o.textContent).join("\n");
+  if (sizes !== d.sizes) {
+    d.sizes = sizes;
+    d.btn.innerHTML = `<span class="dd-val"></span>` + [...sel.options].map(o => `<span class="dd-size" aria-hidden="true">${esc(o.textContent)}</span>`).join("");
+  }
+  d.btn.querySelector(".dd-val").textContent = text;
+  d.btn.disabled = sel.disabled;
+  d.wrap.style.display = sel.style.display === "none" ? "none" : "";
+  d.wrap.hidden = sel.hidden;
+  const lab = ddLabelText(sel);
+  d.btn.setAttribute("aria-label", (lab ? lab + ": " : "") + text);
+  if (sel.title) d.btn.title = sel.title;
+  if (DD.sel === sel) ddRender();
+}
+function ddOpen(sel, typed = "") {
+  ddClose();
+  if (sel.disabled) return;
+  DD.sel = sel;
+  const host = sel.closest("dialog") || document.body;          // inside a dialog, so the dialog doesn't block it
+  if (ddPop.parentElement !== host) host.append(ddPop);
+  const many = sel.options.length > 10;
+  $("ddQ").hidden = !many;
+  $("ddQ").value = many ? typed : "";
+  DD.idx = -1;
+  ddRender();
+  if (!many && typed) ddTypeahead(typed);
+  ddPop.classList.add("open");
+  if (ddPop.showPopover) try { ddPop.showPopover(); } catch { /* already open */ }
+  ddPlace();
+  sel._dd.btn.setAttribute("aria-expanded", "true");
+  (many ? $("ddQ") : $("ddList")).focus({ preventScroll: true });
+}
+function ddClose(refocus) {
+  if (!DD.sel) return;
+  const sel = DD.sel;
+  DD.sel = null;
+  ddPop.classList.remove("open");
+  if (ddPop.hidePopover) try { ddPop.hidePopover(); } catch { /* not open */ }
+  sel._dd.btn.setAttribute("aria-expanded", "false");
+  if (refocus) sel._dd.btn.focus({ preventScroll: true });
+}
+function ddRender() {
+  const sel = DD.sel, q = fold($("ddQ").hidden ? "" : $("ddQ").value.trim());
+  DD.shown = [...sel.options].filter(o => !o.hidden && (!q || fold(o.textContent).includes(q)));
+  if (q) DD.shown.sort((a, b) => fold(b.textContent).startsWith(q) - fold(a.textContent).startsWith(q));
+  if (DD.idx < 0 || DD.idx >= DD.shown.length) DD.idx = Math.max(0, DD.shown.indexOf(sel.selectedOptions[0]));
+  const mark = t => {
+    const i = q ? fold(t).indexOf(q) : -1;
+    return i < 0 || fold(t).length !== t.length ? esc(t) : esc(t.slice(0, i)) + "<mark>" + esc(t.slice(i, i + q.length)) + "</mark>" + esc(t.slice(i + q.length));
+  };
+  $("ddList").setAttribute("aria-label", ddLabelText(sel) || "Options");
+  $("ddList").innerHTML = DD.shown.map((o, i) =>
+    `<li role="option" id="dd-${i}" data-i="${i}" aria-selected="${o.selected}"${o.disabled ? ' aria-disabled="true"' : ""} class="${i === DD.idx ? "on" : ""}">${mark(o.textContent)}</li>`).join("")
+    || `<li class="none">No matches</li>`;
+  $("ddList").setAttribute("aria-activedescendant", DD.shown.length ? "dd-" + DD.idx : "");
+  $("ddList").querySelector("li.on")?.scrollIntoView({ block: "nearest" });
+}
+function ddPlace() {
+  if (!DD.sel) return;
+  const r = DD.sel._dd.btn.getBoundingClientRect(), gap = 4, edge = 8;
+  const below = innerHeight - r.bottom - gap - edge, above = r.top - gap - edge;
+  const up = below < 220 && above > below;
+  const room = Math.min(360, up ? above : below);
+  ddPop.style.minWidth = r.width + "px";
+  ddPop.style.maxHeight = room + "px";
+  ddPop.style.top = up ? "auto" : r.bottom + gap + "px";
+  ddPop.style.bottom = up ? innerHeight - r.top + gap + "px" : "auto";
+  const w = ddPop.offsetWidth;
+  ddPop.style.left = Math.max(edge, Math.min(r.left, innerWidth - w - edge)) + "px";
+}
+function ddChoose(i) {
+  const o = DD.shown[i], sel = DD.sel;
+  if (!o || o.disabled) return;
+  const changed = sel.value !== o.value;
+  sel.value = o.value;
+  ddClose(true);
+  if (changed) {
+    sel.dispatchEvent(new Event("input", { bubbles: true }));
+    sel.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+}
+function ddTypeahead(ch) {                         // a short list: typing jumps to the next option starting with it
+  const now = Date.now();
+  DD.typed = now - DD.typedAt < 800 ? DD.typed + ch : ch;
+  DD.typedAt = now;
+  const t = fold(DD.typed), n = DD.shown.length;
+  const start = DD.typed.length > 1 ? DD.idx : DD.idx + 1;   // a new letter moves on; more letters refine
+  for (let k = 0; k < n; k++) {
+    const i = (start + k) % n;
+    if (fold(DD.shown[i].textContent).startsWith(t)) { DD.idx = i; return ddRender(); }
+  }
+}
+ddPop.addEventListener("keydown", e => {
+  if (!DD.sel) return;
+  const n = DD.shown.length;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    DD.idx = Math.max(0, Math.min(n - 1, DD.idx + (e.key === "ArrowDown" ? 1 : -1)));
+    ddRender();
+  } else if (e.key === "Home" || e.key === "End") {
+    if (document.activeElement === $("ddQ")) return;
+    e.preventDefault();
+    DD.idx = e.key === "Home" ? 0 : n - 1;
+    ddRender();
+  } else if (e.key === "Enter") { e.preventDefault(); ddChoose(DD.idx); }
+  else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); ddClose(true); }
+  else if (e.key === "Tab") ddClose(true);
+  else if ($("ddQ").hidden && e.key.length === 1 && !e.metaKey && !e.ctrlKey) ddTypeahead(e.key);
+});
+$("ddQ").addEventListener("input", () => { DD.idx = 0; ddRender(); });
+$("ddList").tabIndex = -1;
+$("ddList").addEventListener("pointerdown", e => e.preventDefault());   // keep focus where it is
+$("ddList").addEventListener("click", e => { const li = e.target.closest("li[data-i]"); if (li) ddChoose(+li.dataset.i); });
+$("ddList").addEventListener("pointermove", e => {
+  const li = e.target.closest("li[data-i]");
+  if (li && +li.dataset.i !== DD.idx) { DD.idx = +li.dataset.i; $("ddList").querySelectorAll("li.on").forEach(x => x.classList.remove("on")); li.classList.add("on"); }
+});
+document.addEventListener("pointerdown", e => {
+  if (DD.sel && !ddPop.contains(e.target) && !DD.sel._dd.wrap.contains(e.target)) ddClose();
+}, true);
+addEventListener("scroll", e => { if (DD.sel && !ddPop.contains(e.target)) ddPlace(); }, true);
+addEventListener("resize", () => ddClose());
+document.addEventListener("click", e => {          // <label for="..."> on an enhanced select focuses its button
+  const lab = e.target.closest("label[for]"), sel = lab && document.getElementById(lab.htmlFor);
+  if (sel && sel._dd) { e.preventDefault(); sel._dd.btn.focus(); }
+});
+document.querySelectorAll("select").forEach(enhanceSelect);
+new MutationObserver(muts => {
+  for (const m of muts) for (const n of m.addedNodes) {
+    if (n.nodeType !== 1) continue;
+    if (n.tagName === "SELECT") enhanceSelect(n);
+    else n.querySelectorAll?.("select").forEach(enhanceSelect);
+  }
+}).observe(document.body, { childList: true, subtree: true });
+
+// ---------- keyboard shortcuts ----------
+let gPressed = 0;
+const isTyping = el => el && (el.isContentEditable || el.tagName === "TEXTAREA" || el.tagName === "SELECT" ||
+  (el.tagName === "INPUT" && !["checkbox", "radio", "button", "submit"].includes(el.type)));
+const kRows = () => [...$("list").rows].filter(tr => !tr.hidden && !tr.classList.contains("vsub") &&
+  !tr.classList.contains("gnote") && !tr.querySelector("td[colspan]") && $("listTable").style.display !== "none");
+const kCur = () => $("list").querySelector("tr.kfocus:not([hidden])");
+const kGame = () => +(kCur()?.querySelector('.pick[data-k="game"]')?.dataset.id || 0);
+function kMove(step) {
+  const rows = kRows();
+  if (!rows.length) return;
+  const cur = rows.indexOf(kCur());
+  rows.forEach(r => r.classList.remove("kfocus"));
+  const i = cur < 0 ? (step > 0 ? 0 : rows.length - 1) : Math.max(0, Math.min(rows.length - 1, cur + step));
+  rows[i].classList.add("kfocus");
+  rows[i].scrollIntoView({ block: "nearest" });
+}
+function focusSearch() {
+  if (view.mode === "library") return whoToggle(true);
+  if (view.mode === "search") return $("player").focus();
+  if (view.mode === "explore") return $("exOpp")._dd?.btn.focus();
+  if (view.mode === "data") return $("fopp")._dd?.btn.focus();
+  navTo("all");
+  setTimeout(() => $("player").focus(), 50);
+}
+document.addEventListener("keydown", e => {
+  if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+  const dialogOpen = document.querySelector("dialog[open]");
+  if (e.key === "Escape") {
+    if (dialogOpen || DD.sel || isTyping(document.activeElement)) return;   // those close themselves
+    if (player.state !== "hidden") $("pClose").click();
+    else if (kCur()) kCur().classList.remove("kfocus");
+    else if (picked().length) $("bClear").click();
+    return;
+  }
+  if (dialogOpen || DD.sel || isTyping(document.activeElement)) return;
+  const k = e.key;
+  if (gPressed && Date.now() - gPressed < 1500) {
+    gPressed = 0;
+    const to = { h: "home", r: "pipeline", a: "all", e: "explore", d: "data", s: "settings", c: "coaching", v: "vods" }[k];
+    if (to) { e.preventDefault(); navTo(to); }
+    return;
+  }
+  if (k === "g") gPressed = Date.now();
+  else if (k === "?") { e.preventDefault(); $("keys").showModal(); }
+  else if (k === "/") { e.preventDefault(); focusSearch(); }
+  else if (k === "j" || k === "k") { e.preventDefault(); kMove(k === "j" ? 1 : -1); }
+  else if (k === "x") kCur()?.querySelector("input.pick")?.click();
+  else if (k === "Enter" || k === "o") {
+    const a = kCur()?.querySelector("[data-s], [data-lib], [data-exdrill], [data-h2h]");
+    if (a) { e.preventDefault(); a.click(); }
+  }
+  else if (k === "n" && kGame()) { e.preventDefault(); openGameNote(kGame()); }
+  else if (k === "w" && kGame() && watchReady()) watchGames([kGame()]);
+});
+$("keysClose").onclick = () => $("keys").close();
 
 
 // ---------- character pickers ----------
@@ -667,7 +1338,7 @@ function renderColorPicker() {
   const kept = new Set([...box.querySelectorAll("input:checked")].map(i => i.value));
   const chosen = [...$("zchars").querySelectorAll("input:checked")].map(i => i.value);
   box.innerHTML = chosen.length
-    ? `<span class="muted">Only your colors (leave a character blank for any color):</span>` +
+    ? `<span class="muted">Colors (blank = any):</span>` +
       chosen.map(ch => `<div class="color-row"><span>${esc(ch)}</span>` +
         (COSTUMES[ch] || []).map((c, i) => {
           const v = `${ch}|${i}`;
@@ -893,8 +1564,8 @@ function kindChanged() {
   const coaching = document.querySelector("input[name=vkind]:checked")?.value === "coaching";
   $("vcoachRow").style.display = coaching ? "" : "none";
   $("vsetsHelp").textContent = coaching
-    ? "The sets you went over in this session."
-    : "The set (or sets) this recording shows.";
+    ? "Sets you went over"
+    : "Sets in this video";
 }
 document.querySelectorAll("input[name=vkind]").forEach(r => r.onchange = kindChanged);
 
@@ -903,7 +1574,7 @@ function drawVideoSets() {
     `<span class="vset">${esc(s.label)}${s.event ? ` <span class="muted">${esc(s.event)}</span>` : ""}` +
     `<span class="muted">${s.games ? s.games + " games" : "no replays"}</span>` +
     `<button data-vrmset="${s.id}" title="Remove">&times;</button></span>`).join("") ||
-    `<span class="muted">No sets linked yet.</span>`;
+    `<span class="muted">No sets linked</span>`;
   document.querySelectorAll("#vmarks .vm-g").forEach(sel => fillMarkOptions(sel, sel.value));
 }
 
@@ -928,7 +1599,7 @@ function addMarkRow(time = "", label = "", link = "") {
   const div = document.createElement("div");
   div.className = "vmark";
   div.innerHTML = `<input type="text" class="vm-t" placeholder="12:34" value="${esc(time)}">` +
-    `<input type="text" class="vm-l" placeholder="Label: Game 1, edgeguards, ..." value="${esc(label)}">` +
+    `<input type="text" class="vm-l" placeholder="Label" value="${esc(label)}">` +
     `<select class="vm-g"></select><button class="x" title="Remove">&times;</button>`;
   div.querySelector(".x").onclick = () => div.remove();
   $("vmarks").appendChild(div);
@@ -953,10 +1624,10 @@ $("vsets").addEventListener("click", e => {
 });
 $("vnsgo").onclick = async () => {
   const label = $("vnsl").value.trim();
-  if (!label) return alert("Give the set a label, like \"Me vs Opponent\".");
+  if (!label) return alert("Add a label");
   const r = await api("/api/sets", { label, event: $("vnse").value.trim() || null,
     played_on: $("vnsd").value || null, game_ids: [], assignments: [] });
-  if (!r.id) return alert("Couldn't create the set.");
+  if (!r.id) return alert("Couldn't create the set");
   const s = { id: r.id, label, event: $("vnse").value.trim() || null, played_on: $("vnsd").value || null, games: 0 };
   allSets.unshift(s);
   vSets.push(s);
@@ -970,12 +1641,12 @@ $("vurl").onchange = async () => {                  // fill the title (and a sta
   if (!url) return;
   const r = await fetch("/api/videos/lookup?url=" + encodeURIComponent(url));
   const d = await r.json();
-  if (!r.ok) return alert(d.detail || "That doesn't look like a YouTube link.");
+  if (!r.ok) return alert(d.detail || "Not a YouTube link");
   if (d.title && !$("vtitle").value.trim()) $("vtitle").value = d.title;
 };
 $("vaddmark").onclick = () => addMarkRow();
 $("vpergame").onclick = () => {
-  if (!vSets.length) return alert("Link a set first.");
+  if (!vSets.length) return alert("Link a set first");
   const linked = new Set([...document.querySelectorAll("#vmarks .vm-g")].map(s => s.value));
   for (const s of vSets) {
     const gs = setGames.get(s.id) || [];
@@ -1001,7 +1672,7 @@ $("vsave").onclick = async () => {
     session_date: $("vdate").value || null, coach: $("vcoach").value.trim() || null,
     notes: $("vnotes").value.trim() || null, set_ids: vSets.map(s => s.id), marks,
   };
-  if (!body.url) return alert("Paste the YouTube link first.");
+  if (!body.url) return alert("Add a YouTube link");
   const r = await fetch("/api/videos" + (vEditId ? "/" + vEditId : ""), {
     method: vEditId ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   });
@@ -1013,11 +1684,12 @@ $("vsave").onclick = async () => {
 
 // ---------- main render ----------
 async function render() {
+  syncUrl();
   renderNav();
   hideTip();
   playerFollowView();
   const seq = ++renderSeq;
-  let crumbs = "", tools = "", html = "", pagerHtml = "", list = [];
+  let crumbs = "", tools = "", html = "", pagerHtml = "", list = [], notes = "";
   const heads = {}, groupOf = {};                  // To review tab: section header above a game, and each game's section
 
   if (view.mode === "set") {
@@ -1037,7 +1709,10 @@ async function render() {
     tools = `<a class="link" data-back>Back</a>
              <button data-eset="${esc(JSON.stringify(info))}">Edit set</button>
              <button data-vadd="vod" data-vset="${view.id}">Add video</button>
+             ${watchReady() && list.length ? `<button data-watchset>Watch in Dolphin</button>` : ""}
              <a class="link" href="/api/sets/${view.id}/download">Download set</a>`;
+    notes = `<div id="setNotesWrap"><textarea id="setNotes" data-set="${view.id}" placeholder="Notes on this set" aria-label="Notes on this set">${esc(info.notes || "")}</textarea>
+      <div class="notes-status" id="setNotesStatus" aria-live="polite"></div></div>`;
 
   } else if (view.mode === "library") {
     const q = new URLSearchParams();
@@ -1064,7 +1739,7 @@ async function render() {
         <select id="meSel">${known.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join("")}</select>
         <button data-setme>That's me</button>`;
     } else if (!view.player_id && !here.length && !d.items.length) {
-      tools += ` <span class="muted">No games found for you yet. When adding games to a set, type your player name for your side.</span>`;
+      tools += ` <span class="muted">No games for you yet</span>`;
     }
     html += d.items.map(i => {
       const next = d.level === "chars" ? { ...who, char: i.name }
@@ -1077,6 +1752,8 @@ async function render() {
           ? `<a class="link" href="${esc(i.url)}" target="_blank" rel="noopener">Event page</a>` : "") +
         (d.level === "events" && i.name !== "No event"
           ? `<a class="link" data-eevt="${esc(i.name)}" data-url="${esc(i.url || "")}">Edit</a>` : "") +
+        (d.level === "players" && i.player_id && !view.player_id
+          ? `<a class="link" data-h2h="${i.player_id}" data-name="${esc(i.name)}">Head-to-head</a>` : "") +
         (d.level === "players" && i.player_id
           ? `<a class="link" data-rplayer="${i.player_id}" data-name="${esc(i.name)}">Rename</a>` : ""));
     }).join("");
@@ -1097,8 +1774,8 @@ async function render() {
       ` <span class="badge">${vids.length}</span>`;
     tools = `<button class="primary" data-vadd="${view.kind}">${coaching ? "Add coaching session" : "Add VOD"}</button>`;
     html += vids.map(v => videoRows(v)).join("") || `<tr><td colspan="5" class="muted">${coaching
-      ? "No coaching sessions yet. Add one with its YouTube link, the date, and the sets you went over."
-      : "No VODs yet. Add a YouTube recording of a set and timestamp each game, even games with no replay."}</tr>`;
+      ? "No coaching sessions yet"
+      : "No VODs yet"}</tr>`;
 
   } else if (view.mode === "pipeline") {
     const page = view.page || 1;
@@ -1107,14 +1784,15 @@ async function render() {
     if (!p.groups.length && page > 1) { view.page = pages; return render(); }
     crumbs = p.total_games
       ? `${p.total_games} game${p.total_games === 1 ? "" : "s"} to review <span class="badge">${p.total_groups} likely set${p.total_groups === 1 ? "" : "s"}</span>` +
-        ` <a class="link" data-rclear="${p.total_games}" style="margin-left:.6rem;color:#c0392b">Delete all</a>`
-      : "Nothing to review. Games you upload that aren't in a set yet will show up here.";
+        ` <a class="link" data-rclear="${p.total_games}" data-max="${p.max_id}" style="margin-left:.6rem;color:var(--bad)">Delete all</a>`
+      : "Nothing to review";
     p.groups.forEach((gr, i) => {
       gr.games.forEach(g => { list.push(g); groupOf[g.id] = i; });
-      heads[gr.games[0].id] = `<tr><td colspan="5"><b>${esc(gr.label)}</b>
+      heads[gr.games[0].id] = `<tr data-ghead="${i}"><td colspan="5"><b>${esc(gr.label)}</b>
         <span class="muted">${gr.games.length} game${gr.games.length === 1 ? "" : "s"} ${esc(gr.date || "")}</span>
+        <a class="link" data-rsave="${i}" style="margin-left:.6rem" title="Save with the players you've named before">save set</a>
+        <a class="link" data-rmake="${i}" style="margin-left:.6rem">edit and save</a>
         <a class="link" data-rgrp="${i}" style="margin-left:.6rem">select</a>
-        <a class="link" data-rmake="${i}" style="margin-left:.6rem">make set</a>
         <a class="link" data-rdel="${i}" style="margin-left:.6rem">delete</a></td></tr>`;
     });
     pagerHtml = pagerMarkup(page, PIPELINE_PAGE, p.total_groups, " sets");
@@ -1134,8 +1812,9 @@ async function render() {
         [plural(g.games, "game"), persp && g.wins + g.losses ? `${g.wins}–${g.losses}` : "", g.avg_seconds ? "avg " + fmtT(Math.round(g.avg_seconds)) : ""].filter(Boolean).join(" &middot; "),
         g.last || "",
         persp ? wlCell(g.wins, g.losses, g.label) : "") +
+        (g.player_id && persp ? `<a class="link" data-h2h="${g.player_id}" data-name="${esc(g.label)}">Head-to-head</a>` : "") +
         (g.player_id ? `<a class="link" data-rplayer="${g.player_id}" data-name="${esc(g.label)}">Rename</a>` : "")).join("")
-        || `<tr><td colspan="5" class="muted">Nothing matches these filters.</tr>`;
+        || `<tr><td colspan="5" class="muted">No matches</tr>`;
     }
 
   } else if (view.mode === "shares") {
@@ -1143,6 +1822,12 @@ async function render() {
       `<a class="link" href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.url)}</a>`,
       (s.created_at || "").slice(0, 10),
       `<a class="link" data-copy="${esc(s.url)}">Copy</a><a class="link" data-revoke="${s.id}">Revoke</a>`)).join("");
+
+  } else if (view.mode === "settings") {
+    // drawn by showSettings() below
+
+  } else if (view.mode === "h2h") {
+    // drawn by showH2h() below
 
   } else if (view.mode === "data") {
     // drawn by showData() below
@@ -1157,21 +1842,30 @@ async function render() {
   }
 
   const vmap = list.length ? await api("/api/videos/for-games", { ids: list.map(g => g.id) }).catch(() => ({})) : {};
+  const watch = watchReady();
   html += list.map(g => (heads[g.id] || "") + row(checkbox("game", g.id, groupOf[g.id]), formatGame(g),
     esc(g.stage) + (g.set_label ? " &middot; " + (g.set_id ? `<a class="link" data-s="${g.set_id}" data-label="${esc(g.set_label)}">${esc(g.set_label)}</a>` : esc(g.set_label)) : ""),
     (g.played_at || "").slice(0, 10),
     (vmap[g.id] || []).map(x => playChip({ id: x.video_id, youtube_id: x.youtube_id, title: x.title }, x.seconds)).join("") +
-    `<a class="link" href="/api/games/${g.id}/download" title="Download the .slp file">Download</a>`)).join("");
+    (watch ? `<a class="link" data-watch="${g.id}" title="Open in Slippi Dolphin">Watch</a>` : "") +
+    `<a class="link" data-gnote="${g.id}">${g.notes ? "Edit note" : "Note"}</a>` +
+    `<a class="link" href="/api/games/${g.id}/download" title="Download the .slp file">Download</a>`) +
+    (g.notes ? noteRow(g) : "")).join("");
 
   if (seq !== renderSeq) return;                    // a newer render already replaced this one
   games = list;
-  const dataMode = view.mode === "data";           // the Data tab replaces the table, pager and upload panel
+  const dataMode = view.mode === "data", settingsMode = view.mode === "settings", h2hMode = view.mode === "h2h";
+  const fullPage = dataMode || settingsMode || h2hMode;   // these pages replace the table, pager and upload panel
   $("dataPage").style.display = dataMode ? "" : "none";
-  for (const id of ["uploadPanel", "listTable", "pager", "crumbs", "tools"]) $(id).style.display = dataMode ? "none" : "";
+  $("settingsPage").style.display = settingsMode ? "" : "none";
+  $("h2hPage").style.display = h2hMode ? "" : "none";
+  for (const id of ["uploadPanel", "listTable", "pager", "crumbs", "tools", "notesBox"]) $(id).style.display = fullPage ? "none" : "";
   // the uploader only belongs on My Hub and All games
   $("uploadPanel").style.display = (view.mode === "library" && !view.player_id) || view.mode === "search" ? "" : "none";
+  autoPaint();
   $("crumbs").innerHTML = crumbs;
   $("tools").innerHTML = tools;
+  if ($("setNotes")?.dataset.set !== String(view.mode === "set" ? view.id : "")) $("notesBox").innerHTML = notes;
   $("pager").innerHTML = pagerHtml;
 
   const searching = view.mode === "search";
@@ -1181,17 +1875,32 @@ async function render() {
   $("explorePanel").style.display = view.mode === "explore" ? "" : "none";
   renderWho();
 
-  $("list").innerHTML = html || `<tr><td colspan="5" class="muted">Nothing here yet.</tr>`;
+  $("list").innerHTML = html || `<tr><td colspan="5" class="muted">Nothing here yet</tr>`;
+  hidePending();
   updateBar();
   refreshPending();
   if (dataMode) showData();
+  if (settingsMode) showSettings();
+  if (h2hMode) showH2h();
 }
 
 function updateBar() {
-  const n = picked().length;
+  const n = picked().length, anyGame = picked().some(i => i.kind === "game");
   $("bar").style.display = n ? "flex" : "none";
   $("cnt").textContent = n + " selected";
-  $("bSet").style.display = picked().some(i => i.kind === "game") ? "" : "none";
+  $("bSet").style.display = anyGame ? "" : "none";
+  $("bWatch").hidden = !(anyGame && watchReady());
+}
+
+function navTo(tab) {
+  view = tab === "all" ? { mode: "search", params: "" }
+    : tab === "pipeline" ? { mode: "pipeline" }
+    : tab === "coaching" ? { mode: "videos", kind: "coaching" }
+    : tab === "vods" ? { mode: "videos", kind: "vod" }
+    : ["data", "settings", "explore", "shares"].includes(tab) ? { mode: tab }
+    : { mode: "library" };
+  if (tab === "all") loadFilterOptions();
+  render();
 }
 
 // ---------- navigation and row actions ----------
@@ -1223,31 +1932,27 @@ document.body.addEventListener("click", async e => {
     return updateBar();
   }
 
-  if (d.nav) {
-    view = d.nav === "all" ? { mode: "search", params: "" }
-      : d.nav === "pipeline" ? { mode: "pipeline" }
-      : d.nav === "coaching" ? { mode: "videos", kind: "coaching" }
-      : d.nav === "vods" ? { mode: "videos", kind: "vod" }
-      : d.nav === "data" ? { mode: "data" }
-      : d.nav === "explore" ? { mode: "explore" }
-      : d.nav === "shares" ? { mode: "shares" }
-      : { mode: "library" };
-    if (d.nav === "all") loadFilterOptions();
-    render();
-  }
+  if (d.nav) navTo(d.nav);
   else if (d.s) { view = { mode: "set", id: +d.s, label: d.label, back: view }; render(); }
+  else if (d.h2h) { view = { mode: "h2h", id: +d.h2h, name: d.name, back: view }; render(); }
+  else if (d.watch) watchGames([+d.watch]);
+  else if ("watchset" in d) watchGames(byDate(games).map(g => g.id));
+  else if (d.gnote) openGameNote(+d.gnote);
+  else if (e.target.closest(".gnote-text")) openGameNote(+e.target.closest("tr.gnote").dataset.gid);
+  else if ("keys" in d) $("keys").showModal();
   else if (d.exdrill) exDrill(JSON.parse(d.exdrill));
   else if (d.play) playVideo(d.play, +d.t || 0, d.vtitle || "", d.vid);
   else if (d.vadd) openVideo(d.vadd, null, d.vset ? +d.vset : null);
   else if (d.vedit) openVideo(null, videosById.get(+d.vedit));
   else if (d.vdel) {
-    const v = videosById.get(+d.vdel);
-    if (confirm(`Delete "${v ? v.title : "this video"}"? The YouTube video itself isn't touched.`)) {
-      await fetch("/api/videos/" + d.vdel, { method: "DELETE" });
-      render();
-    }
+    const v = videosById.get(+d.vdel), id = d.vdel;
+    later(`Deleted ${v ? `"${v.title}"` : "the video"}`, () => send("/api/videos/" + id, "DELETE"), ["video:" + id]);
   }
-  else if ("back" in d) { view = view.back || { mode: "library" }; render(); }
+  else if ("back" in d) {
+    if (view.back) { view = view.back; render(); }
+    else if (history.length > 1) history.back();
+    else { view = { mode: "library" }; render(); }
+  }
   else if (d.lib) { view = { mode: "library", ...JSON.parse(d.lib) }; render(); }
   else if (d.rplayer) renamePlayer(d.rplayer, d.name);
   else if (d.eevt !== undefined) openEventEdit(d.eevt, d.url);
@@ -1256,10 +1961,8 @@ document.body.addEventListener("click", async e => {
   else if ("setme" in d) { await api("/api/players/" + $("meSel").value + "/me", {}); render(); }
   else if (d.copy) { await navigator.clipboard.writeText(d.copy).catch(() => prompt("Copy this link:", d.copy)); }
   else if (d.revoke) {
-    if (confirm("Revoke this link? Anyone using it will lose access.")) {
-      await fetch("/api/shares/" + d.revoke, { method: "DELETE" });
-      render();
-    }
+    const id = d.revoke;
+    later("Link revoked", () => send("/api/shares/" + id, "DELETE"), ["share:" + id]);
   }
   // To review tab: one section per likely set
   else if (d.rgrp !== undefined) { selectGroup(d.rgrp); updateBar(); }
@@ -1271,23 +1974,34 @@ document.body.addEventListener("click", async e => {
     updateBar();
     $("bSet").click();
   }
-  else if (d.rclear !== undefined) {
-    if (confirm(`Permanently delete all ${d.rclear} replay(s) waiting in To review? Games already in a set are not touched.`)) {
-      await api("/api/pipeline/clear", {});
-      selection.clear();
+  else if (d.rclear !== undefined) {                // only the games here now: not ones imported in the next few seconds
+    const max = +d.max;
+    selection.clear();
+    later(`Deleted ${plural(+d.rclear, "replay")}`, async () => {
+      await send("/api/pipeline/clear?max_id=" + max);
       view.page = 1;
-      render();
-    }
+    }, ["review:*"]);
   }
   else if (d.rdel !== undefined) {
     const ids = groupBoxes(d.rdel).map(c => +c.dataset.id);
-    if (confirm(`Permanently delete these ${ids.length} replay file(s)?`)) {
-      await api("/api/games/delete", { ids });
-      ids.forEach(id => selection.delete(selKey("game", id)));
-      render();
+    later(`Deleted ${plural(ids.length, "replay")}`, () => send("/api/games/delete", "POST", { ids }), ids.map(id => selKey("game", id)));
+  }
+  else if (d.rsave !== undefined) {                 // one click: works when every side has been named before
+    const ids = groupBoxes(d.rsave).map(c => +c.dataset.id);
+    let r;
+    try { r = await send("/api/pipeline/save", "POST", { game_ids: ids }); } catch (err) { return alert(err.message); }
+    if (r.unknown) {
+      notify(`New ${r.unknown.length === 1 ? "player" : "players"}: ${r.unknown.join(", ")}`);
+      return $("list").querySelector(`[data-rmake="${d.rsave}"]`).click();
     }
+    ids.forEach(id => selection.delete(selKey("game", id)));
+    saved(`Saved ${r.label} (${plural(r.games, "game")})`, () => send("/api/sets/" + r.id, "DELETE"));
+    render();
   }
 });
+
+const byDate = list => list.slice().sort((a, b) => (a.played_at || "").localeCompare(b.played_at || "") || a.id - b.id);
+$("bWatch").onclick = () => watchGames(byDate(selectedGames().filter(Boolean)).map(g => g.id));
 
 $("bClear").onclick = () => {
   selection.clear();
@@ -1303,18 +2017,7 @@ $("bDownload").onclick = async () => {
   try {
     const body = new FormData();
     body.append("items", JSON.stringify(picked()));
-    const r = await fetch("/api/download", { method: "POST", body });
-    if (!r.ok) {
-      const d = await r.json().catch(() => ({}));
-      return alert("Download failed: " + (d.detail || r.status));
-    }
-    const blob = await r.blob();
-    const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(r.headers.get("Content-Disposition") || "");
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(blob);
-    link.download = match ? decodeURIComponent(match[1]) : "replays.zip";
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+    await saveResponse(await fetch("/api/download", { method: "POST", body }), "replays.zip");
   } catch (err) {
     alert("Download failed: " + err.message);
   } finally {
@@ -1323,20 +2026,18 @@ $("bDownload").onclick = async () => {
   }
 };
 
-$("bDelete").onclick = async () => {
+$("bDelete").onclick = () => {
   const items = picked();
   const gameIds = items.filter(i => i.kind === "game").map(i => i.id);
   const setIds = items.filter(i => i.kind === "set").map(i => i.id);
   const parts = [];
-  if (gameIds.length) parts.push(`permanently delete ${gameIds.length} replay file(s)`);
-  if (setIds.length) parts.push(`delete ${setIds.length} set(s) (their games are kept and return to "no set yet")`);
-  if (!confirm("This will " + parts.join(" and ") + ". Continue?")) return;
-  if (gameIds.length) await api("/api/games/delete", { ids: gameIds });
-  for (const id of setIds) await fetch("/api/sets/" + id, { method: "DELETE" });
-  gameIds.forEach(id => selection.delete(selKey("game", id)));
-  setIds.forEach(id => selection.delete(selKey("set", id)));
+  if (gameIds.length) parts.push(plural(gameIds.length, "replay"));
+  if (setIds.length) parts.push(plural(setIds.length, "set") + " (games kept)");
   folderPicks.clear();
-  render();
+  later("Deleted " + parts.join(" and "), async () => {
+    if (gameIds.length) await send("/api/games/delete", "POST", { ids: gameIds });
+    for (const id of setIds) await send("/api/sets/" + id, "DELETE");
+  }, [...gameIds.map(id => selKey("game", id)), ...setIds.map(id => selKey("set", id))]);
 };
 
 // ---------- search and upload ----------
@@ -1395,7 +2096,7 @@ $("searchPanel").addEventListener("input", e => {
 });
 $("searchPanel").addEventListener("change", e => {
   if (e.target.id === "player") return;
-  if (e.target.id === "sidmode") $("player").placeholder = e.target.value === "code" ? "Code (for example KBK#123)" : "Tag";
+  if (e.target.id === "sidmode") $("player").placeholder = e.target.value === "code" ? "Code (KBK#123)" : "Tag";
   if (e.target.closest("#schars")) updateSearchSummary();
   applySearch();                                   // any dropdown or checkbox: filter right away
 });
@@ -1451,7 +2152,7 @@ async function importZip(file, onStatus) {
       if (!e.lengthComputable) return;
       onStatus(e.loaded < e.total
         ? `uploading ${mb(e.loaded)} of ${mb(e.total)} (${Math.floor(100 * e.loaded / e.total)}%)`
-        : "upload finished, opening the zip");
+        : "opening the zip");
     };
     xhr.onprogress = () => { if (xhr.status === 200) handleLines(); };
     xhr.onload = () => {
@@ -1475,7 +2176,7 @@ const mb = n => n >= 1e9 ? (n / 1e9).toFixed(2) + " GB" : (n / 1e6).toFixed(0) +
 function zipStatus(ev) {
   if (ev.stage === "reading") {
     const extra = [ev.skipped ? `${ev.skipped} empty skipped` : "", ev.failed ? `${ev.failed} unreadable` : ""]
-      .filter(Boolean).join(", ");
+      .filter(Boolean).join(" · ");
     return `reading replays ${ev.done} of ${ev.total}` + (extra ? ` (${extra})` : "");
   }
   if (ev.stage === "grouping") return `grouping ${ev.games} games into sets`;
@@ -1487,9 +2188,9 @@ function zipStatus(ev) {
 $("up").onclick = async () => {
   const all = [...$("files").files];
   const slps = all.filter(isSlp), zips = all.filter(isZip);
-  if (!slps.length && !zips.length) return alert("Choose some .slp files or a .zip first.");
+  if (!slps.length && !zips.length) return alert("Choose .slp or .zip files");
   if (zips.length && !$("zall").checked && !$("ztags").value.trim() && !$("zchars").querySelector("input:checked"))
-    return alert("For zip files, enter your tag or pick your character first, or tick \"Import every set\".");
+    return alert("Add your tag or character or tick \"Import every set\"");
 
   $("up").disabled = true;
   const counts = { ok: 0, duplicate: 0, skipped: 0, failed: 0 };
@@ -1566,7 +2267,7 @@ $("bSet").onclick = async () => {
       <div class="side">
         <div class="muted">${esc(s.label)}${byTag ? "" : " (matched by port)"}</div>
         <div class="row"><label>Player</label>
-          <input type="text" list="pl" data-i="${i}" value="${esc(s.current)}" placeholder="Type a name; new names are created">
+          <input type="text" list="pl" data-i="${i}" value="${esc(s.current)}" placeholder="Name">
         </div>
       </div>`).join("");
 
@@ -1585,7 +2286,7 @@ $("ssave").onclick = async () => {
   try {
     const ids = JSON.parse($("sd").dataset.ids);
     const mode = document.querySelector("input[name=mode]:checked").value;
-    if (mode === "new" && !$("label").value.trim()) return alert("Give the set a label.");
+    if (mode === "new" && !$("label").value.trim()) return alert("Add a label");
 
     const assignments = [];
     for (const input of document.querySelectorAll("#sides input[data-i]")) {
@@ -1642,11 +2343,11 @@ $("elook").onclick = async () => {
     if (d.looked_up) {
       $("ee").value = d.event;
       if (d.date) $("edt").value = d.date;
-      $("elk").textContent = "Filled from start.gg. Check the details, then save.";
+      $("elk").textContent = "Filled from start.gg";
     } else {
       $("elk").textContent = d.source === "parrygg"
-        ? "Saved as a parry.gg link. Enter the event name and date yourself."
-        : "The link will be saved as is.";
+        ? "parry.gg link: add the event and date yourself"
+        : "Saved as is";
     }
   } catch (err) {
     $("elk").textContent = "Error: " + err.message;
@@ -1688,6 +2389,160 @@ $("evsave").onclick = async () => {
   $("evd").close();
   render();
 };
+
+// ---------- desktop app: auto-import from the Slippi replay folder ----------
+let auto = null, autoSeen = null;
+function autoPaint() {
+  const show = auto && auto.available && $("uploadPanel").style.display !== "none";
+  $("autoPanel").style.display = show ? "flex" : "none";
+  if (!show) return;
+  const sc = auto.scan, live = auto.enabled && auto.folder_exists;
+  $("autoDot").className = "auto-dot" + (live ? " on" : "");
+  $("autoText").textContent = sc.running ? `Importing ${sc.done} of ${sc.total}`
+    : !auto.enabled ? "Auto-import paused"
+    : !auto.folder_exists ? "Replay folder not found"
+    : auto.imported ? `Auto-import on · ${plural(auto.imported, "new game")}`
+    : "Auto-import on";
+  $("autoFolder").textContent = auto.folder_display || auto.folder;
+  $("autoFolder").title = auto.folder;
+  $("autoToggle").textContent = auto.enabled ? "Pause" : "Resume";
+  $("autoScan").disabled = sc.running || !auto.folder_exists;
+  const done = !sc.running && sc.total ? `Last import: ${plural(sc.imported, "game")} · ` : "";
+  const fails = auto.recent.filter(r => r.status === "failed").slice(0, 3);
+  $("autoRecent").textContent = done + (fails.length ? "Couldn't read: " + fails.map(r => `${r.filename} (${r.error})`).join("; ") : "");
+}
+async function autoPoll() {
+  try { auto = await get("/api/watch"); } catch { return setTimeout(autoPoll, 8000); }
+  if (!auto.available) return;                       // the Docker setup: nothing to watch, stop polling
+  if (!DESK) { await loadDesktop(); if (watchReady()) render(); }
+  const n = auto.imported + auto.scan.imported;
+  if (autoSeen !== null && n !== autoSeen) {          // new games arrived
+    refreshPending();
+    if (view.mode === "pipeline" || (view.mode === "library" && !view.player_id)) render();
+  }
+  autoSeen = n;
+  autoPaint();
+  setTimeout(autoPoll, auto.scan.running ? 1500 : 4000);
+}
+async function autoUpdate(body) {
+  const r = await fetch("/api/watch", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) return alert(typeof d.detail === "string" ? d.detail : "Couldn't change that");
+  auto = d;
+  autoPaint();
+}
+$("autoToggle").onclick = () => autoUpdate({ enabled: !auto.enabled });
+$("autoFolderBtn").onclick = () => { view = { mode: "settings" }; render(); };
+$("autoScan").onclick = async () => {
+  const r = await fetch("/api/watch/scan", { method: "POST" });
+  if (r.ok) { auto = await r.json(); autoPaint(); setTimeout(autoPoll, 800); }
+};
+autoPoll();
+
+// ---------- settings ----------
+let S = null;
+function setStatus(id, text, kind = "") {
+  const el = $(id);
+  el.textContent = text;
+  el.className = "set-status" + (kind ? " " + kind : "");
+}
+async function apiSend(url, method, body) {
+  const r = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Something went wrong");
+  return d;
+}
+async function showSettings() {
+  const [s, players] = await Promise.all([get("/api/settings"), get("/api/players")]);
+  S = s;
+  document.querySelectorAll("#settingsPage [data-desktop]").forEach(el => el.hidden = !s.desktop);
+  const known = players.filter(p => p.games || p.is_me).sort((a, b) => b.games - a.games || a.name.localeCompare(b.name));
+  $("setMe").innerHTML = (s.me ? "" : `<option value="">Choose your player</option>`) +
+    known.map(p => `<option value="${p.id}">${esc(p.name)} (${plural(p.games, "game")})</option>`).join("");
+  $("setMe").value = s.me ? s.me.id : "";
+  if (s.desktop) {
+    $("setFolder").textContent = s.watch.folder_display;
+    $("setFolder").title = s.watch.folder;
+    setStatus("setFolderStatus", s.watch.folder_exists ? "" : "Folder not found", s.watch.folder_exists ? "" : "err");
+    $("setAuto").checked = s.watch.enabled;
+    paintScan(s.watch.scan, s.watch.folder_exists);
+    $("setData").textContent = s.data_dir_display;
+    $("setData").title = s.data_dir;
+    $("setDataBtn").textContent = s.platform === "win32" ? "Show in Explorer" : s.platform === "darwin" ? "Show in Finder" : "Open folder";
+  }
+  const tg = s.startgg;
+  $("setToken").value = "";
+  $("setToken").placeholder = tg.set ? `Saved (ends ${tg.hint})` : "Paste your token";
+  for (const id of ["setToken", "setTokenSave"]) $(id).hidden = !tg.editable;
+  $("setTokenRemove").hidden = !(tg.editable && tg.source === "app");
+  setStatus("setTokenStatus", tg.source === "env" ? `Set in .env (ends ${tg.hint})` + ""
+    : tg.set ? "Connected" : tg.editable ? "" : "Not set (STARTGG_TOKEN in .env)", tg.set ? "ok" : "");
+  $("setVersion").textContent = `${s.version} · ${s.desktop ? "Desktop app" : "Docker server"}`;
+  if (s.desktop) {
+    await loadDesktop();
+    paintDesktop();
+    checkUpdate(false);
+  }
+}
+function paintScan(sc, folderOk) {
+  $("setScan").disabled = sc.running || !folderOk;
+  setStatus("setScanStatus", sc.running ? `Importing ${sc.done} of ${sc.total}…`
+    : !sc.total ? "" : sc.imported ? `Added ${plural(sc.imported, "new game")}`
+    : "No new games");
+}
+$("setMe").onchange = async () => {
+  try {
+    await apiSend("/api/settings/me", "PUT", { player_id: $("setMe").value ? +$("setMe").value : null });
+    whoPlayers = null; EX = null;                     // lists that show who you are
+    setStatus("setMeStatus", "Saved", "ok");
+    if (!$("setMe").querySelector('option[value=""]')) return;
+    $("setMe").querySelector('option[value=""]').remove();
+  } catch (e) { setStatus("setMeStatus", e.message, "err"); }
+};
+$("setFolderBtn").onclick = async () => {
+  const folder = window.pywebview?.api?.pick_folder ? await window.pywebview.api.pick_folder()
+    : prompt("Replay folder", S?.watch?.folder || "");
+  if (!folder) return;
+  try {
+    const w = await apiSend("/api/watch", "PUT", { folder });
+    auto = w; autoPaint();
+    $("setFolder").textContent = w.folder_display; $("setFolder").title = w.folder;
+    setStatus("setFolderStatus", "Saved", "ok");
+    paintScan(w.scan, w.folder_exists);
+  } catch (e) { setStatus("setFolderStatus", e.message, "err"); }
+};
+$("setAuto").onchange = async () => {
+  try { auto = await apiSend("/api/watch", "PUT", { enabled: $("setAuto").checked }); autoPaint(); }
+  catch (e) { $("setAuto").checked = !$("setAuto").checked; alert(e.message); }
+};
+$("setScan").onclick = async () => {
+  try {
+    let w = await apiSend("/api/watch/scan", "POST");
+    paintScan(w.scan, true);
+    while (view.mode === "settings" && w.scan.running) {
+      await new Promise(r => setTimeout(r, 1000));
+      w = await get("/api/watch");
+      paintScan(w.scan, w.folder_exists);
+    }
+    refreshPending();
+  } catch (e) { setStatus("setScanStatus", e.message, "err"); }
+};
+$("setTokenSave").onclick = async () => {
+  const token = $("setToken").value.trim();
+  if (!token) return setStatus("setTokenStatus", "Paste a token", "err");
+  $("setTokenSave").disabled = true;
+  setStatus("setTokenStatus", "Checking with start.gg…");
+  try { await apiSend("/api/settings/startgg", "PUT", { token }); await showSettings(); setStatus("setTokenStatus", "Saved and working", "ok"); }
+  catch (e) { setStatus("setTokenStatus", e.message, "err"); }
+  finally { $("setTokenSave").disabled = false; }
+};
+$("setTokenRemove").onclick = async () => {
+  if (!confirm("Remove the start.gg token?")) return;
+  try { await apiSend("/api/settings/startgg", "PUT", { token: null }); await showSettings(); }
+  catch (e) { setStatus("setTokenStatus", e.message, "err"); }
+};
+$("setToken").onkeydown = e => { if (e.key === "Enter") $("setTokenSave").click(); };
+$("setDataBtn").onclick = () => apiSend("/api/settings/open-data-folder", "POST").catch(e => alert(e.message));
 
 // ---------- My Hub: switch to another player's hub ----------
 let whoPlayers = null, whoIdx = 0, whoShown = [];
@@ -1763,7 +2618,10 @@ async function renamePlayer(id, current) {
   if (!name || name === current) return;
   const known = await get("/api/players");
   const clash = known.find(p => p.name.toLowerCase() === name.toLowerCase() && p.id !== +id);
-  if (clash && !confirm(`A player named "${clash.name}" already exists. Merge ${current} into them?`)) return;
+  if (clash) return later(`Merged ${current} into ${clash.name}`, () => doRename(id, name, clash));
+  await doRename(id, name, null);
+}
+async function doRename(id, name, clash) {
   const r = await fetch("/api/players/" + id, {
     method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }),
   });
@@ -1786,7 +2644,195 @@ async function renamePlayer(id, current) {
   render();
 }
 
-// ---------- SQL explorer ----------
+// ---------- notes on games and sets ----------
+const noteRow = g =>
+  `<tr class="gnote" data-gid="${g.id}"><td></td><td colspan="4"><span class="gnote-text" title="Edit note">${esc(g.notes)}</span></td></tr>`;
+function openGameNote(id) {
+  const box = $("list").querySelector(`.pick[data-k="game"][data-id="${id}"]`);
+  const g = (games || []).find(x => x.id === id);
+  if (!box || !g) return;
+  const tr = box.closest("tr");
+  let note = tr.nextElementSibling?.classList.contains("gnote") ? tr.nextElementSibling : null;
+  if (!note) { tr.insertAdjacentHTML("afterend", `<tr class="gnote" data-gid="${id}"><td></td><td colspan="4"></td></tr>`); note = tr.nextElementSibling; }
+  note.cells[1].innerHTML = `<textarea aria-label="Note on this game" placeholder="Note on this game">${esc(g.notes || "")}</textarea>`;
+  const ta = note.querySelector("textarea");
+  ta.focus();
+  ta.setSelectionRange(ta.value.length, ta.value.length);
+  let done = false;
+  const close = async keep => {
+    if (done) return;
+    done = true;
+    const text = ta.value.trim();
+    if (keep && text !== (g.notes || "")) {
+      try { g.notes = (await send(`/api/games/${id}`, "PATCH", { notes: text })).notes; }
+      catch (e) { alert(e.message); }
+    }
+    if (g.notes) note.outerHTML = noteRow(g); else note.remove();
+    const link = tr.querySelector(`[data-gnote="${id}"]`);
+    if (link) link.textContent = g.notes ? "Edit note" : "Note";
+  };
+  ta.addEventListener("blur", () => close(true));
+  ta.addEventListener("keydown", e => {
+    if (e.key === "Escape") { e.preventDefault(); close(false); }
+    else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); ta.blur(); }
+  });
+}
+let setNotesTimer;
+document.addEventListener("input", e => {
+  if (e.target.id !== "setNotes") return;
+  clearTimeout(setNotesTimer);
+  const ta = e.target;
+  $("setNotesStatus").textContent = "";
+  setNotesTimer = setTimeout(async () => {
+    try { await send("/api/sets/" + ta.dataset.set, "PATCH", { notes: ta.value }); $("setNotesStatus").textContent = "Saved"; }
+    catch (err) { $("setNotesStatus").textContent = err.message; }
+  }, 700);
+});
+
+// ---------- desktop app: Watch in Dolphin ----------
+let DESK = null;                                    // the desktop app's extra settings (null in the Docker setup)
+const watchReady = () => !!DESK?.dolphin?.ready;
+async function loadDesktop() {
+  try { DESK = await get("/api/desktop"); } catch { DESK = null; }
+  if (DESK && !DESK.dolphin) DESK = null;
+}
+async function watchGames(ids) {
+  if (!ids.length) return;
+  try {
+    const r = await send("/api/play", "POST", { game_ids: ids });
+    notify(`Opening ${plural(r.playing, "game")} in Dolphin`);
+  } catch (e) { alert(e.message); }
+}
+
+// ---------- downloads made by the page (zip of a selection, Explorer CSV) ----------
+async function saveResponse(r, fallback) {
+  if (!r.ok) {
+    const d = await r.json().catch(() => ({}));
+    throw new Error(typeof d.detail === "string" ? d.detail : "Download failed");
+  }
+  const blob = await r.blob();
+  const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(r.headers.get("Content-Disposition") || "");
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = match ? decodeURIComponent(match[1]) : fallback;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+}
+$("exCsv").onclick = async () => {
+  try {
+    await saveResponse(await fetch("/api/explore/csv", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(exBody()) }), "explorer.csv");
+  } catch (e) { alert(e.message); }
+};
+
+// ---------- reopening where you were ----------
+function fillSearchPanel(params) {
+  const p = new URLSearchParams(params || "");
+  const chars = (p.get("char") || "").split(",").filter(Boolean);
+  const toUi = Object.fromEntries(Object.entries(DB_NAMES).map(([ui, db]) => [db, ui]));
+  $("schars").querySelectorAll("input").forEach(i => i.checked = chars.includes(DB_NAMES[i.value] || i.value) || chars.includes(toUi[i.value]));
+  updateSearchSummary();
+  const mode = p.has("code") ? "code" : "tag";
+  $("sidmode").value = mode;
+  $("player").placeholder = mode === "code" ? "Code (KBK#123)" : "Tag";
+  $("player").value = p.get(mode) || "";
+  $("stage").value = p.get("stage") || "";
+  $("evt").value = p.get("event") || "";
+  $("unsorted").checked = p.get("unsorted") === "true";
+}
+async function prepareView() {                      // a page opened from history or a past launch: set up its panel
+  if (view.mode === "search") { await loadFilterOptions(); fillSearchPanel(view.params); }
+  if (view.mode === "explore") await exEnsureOptions();
+}
+const EX_SAVED = () => Object.fromEntries(EX_INPUTS.map(id => [id, $(id).type === "checkbox" ? $(id).checked : $(id).value]));
+function exRestore() {
+  const saved = storeGet("explore", null);
+  if (!saved) return;
+  const put = id => {
+    if (!(id in saved)) return;
+    const el = $(id);
+    if (el.type === "checkbox") el.checked = !!saved[id];
+    else if (el.tagName !== "SELECT" || [...el.options].some(o => o.value === saved[id])) el.value = saved[id];
+  };
+  put("exPersp"); put("exGroup");
+  exSortOptions();
+  EX_INPUTS.filter(id => id !== "exPersp" && id !== "exGroup").forEach(put);
+  exSortOptions();
+}
+
+// ---------- settings: desktop app extras ----------
+const when = iso => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+const size = n => n > 1e6 ? (n / 1e6).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1e3)) + " KB";
+function paintDesktop() {
+  if (!DESK) return;
+  const dp = DESK.dolphin;
+  $("setDolphin").textContent = dp.dolphin || "Not found";
+  $("setIso").textContent = dp.iso || "Not found";
+  $("setDolphinReset").hidden = !dp.dolphin_custom;
+  $("setIsoReset").hidden = !dp.iso_custom;
+  setStatus("setPlayStatus", dp.ready ? "Ready" : !dp.dolphin ? "Install the Slippi Launcher, or choose Dolphin" : "Choose your Melee ISO",
+    dp.ready ? "ok" : "err");
+  $("setNotify").checked = DESK.notify;
+  $("setLogin").checked = DESK.open_at_login;
+  $("setLogin").disabled = !DESK.login_available;
+  setStatus("setLoginStatus", DESK.login_available ? "" : "Only in the built app");
+  const b = DESK.backups;
+  $("setRestorePick").innerHTML = b.length
+    ? b.map(x => `<option value="${esc(x.name)}">${esc(when(x.at))} · ${x.kind} · ${size(x.size)}</option>`).join("")
+    : `<option value="">No backups yet</option>`;
+  $("setRestorePick").disabled = $("setRestore").disabled = !b.length;
+  if (!$("setBackupStatus").textContent && b.length) setStatus("setBackupStatus", "Last: " + when(b[0].at));
+}
+async function deskPut(body, statusId) {
+  try { DESK = await apiSend("/api/desktop", "PUT", body); paintDesktop(); updateBar(); return true; }
+  catch (e) { if (statusId) setStatus(statusId, e.message, "err"); else alert(e.message); return false; }
+}
+async function pickPath(current) {
+  return window.pywebview?.api?.pick_file ? await window.pywebview.api.pick_file() : prompt("Path", current || "");
+}
+$("setDolphinBtn").onclick = async () => { const p = await pickPath(DESK?.dolphin?.dolphin); if (p) deskPut({ dolphin_path: p }, "setPlayStatus"); };
+$("setIsoBtn").onclick = async () => { const p = await pickPath(DESK?.dolphin?.iso); if (p) deskPut({ iso_path: p }, "setPlayStatus"); };
+$("setDolphinReset").onclick = () => deskPut({ dolphin_path: "" }, "setPlayStatus");
+$("setIsoReset").onclick = () => deskPut({ iso_path: "" }, "setPlayStatus");
+$("setNotify").onchange = () => deskPut({ notify: $("setNotify").checked });
+$("setLogin").onchange = async () => {
+  if (!await deskPut({ open_at_login: $("setLogin").checked }, "setLoginStatus")) $("setLogin").checked = !$("setLogin").checked;
+};
+$("setBackupNow").onclick = async () => {
+  $("setBackupNow").disabled = true;
+  setStatus("setBackupStatus", "Backing up…");
+  try { DESK = await apiSend("/api/desktop/backups", "POST"); setStatus("setBackupStatus", "Backed up", "ok"); paintDesktop(); }
+  catch (e) { setStatus("setBackupStatus", e.message, "err"); }
+  finally { $("setBackupNow").disabled = false; }
+};
+$("setRestore").onclick = async () => {
+  const name = $("setRestorePick").value, label = $("setRestorePick").selectedOptions[0]?.textContent.split(" · ")[0];
+  if (!name || !confirm(`Replace everything with the backup from ${label}?`)) return;
+  $("setRestore").disabled = true;
+  setStatus("setRestoreStatus", "Restoring…");
+  try {
+    const r = await apiSend("/api/desktop/backups/restore", "POST", { name });
+    DESK = r;
+    setStatus("setRestoreStatus", "Restored" + (r.files_restored ? ` · ${plural(r.files_restored, "replay")} brought back` : ""), "ok");
+    whoPlayers = null; EX = null; selection.clear();
+    paintDesktop();
+    refreshPending();
+    showSettings();
+  } catch (e) { setStatus("setRestoreStatus", e.message, "err"); }
+  finally { $("setRestore").disabled = false; }
+};
+async function checkUpdate(force) {
+  setStatus("setUpdateStatus", force ? "Checking…" : "");
+  try {
+    const u = await apiSend("/api/desktop/update" + (force ? "?force=true" : ""), "GET");
+    const el = $("setUpdateStatus");
+    if (u.state === "available") {
+      el.className = "set-status ok";
+      el.innerHTML = `Version ${esc(u.latest)} is out · <a class="link" href="${esc(u.url)}" target="_blank" rel="noopener">Download</a>`;
+    } else setStatus("setUpdateStatus", u.state === "current" ? "Up to date" : u.state === "none" ? "No releases yet" : force ? "Couldn't check" : "");
+  } catch { if (force) setStatus("setUpdateStatus", "Couldn't check", "err"); }
+}
+$("setUpdate").onclick = () => checkUpdate(true);
+
 // ---------- share links ----------
 $("bShare").onclick = async () => {
   const title = prompt("Name for this shared link", "Shared replays");
@@ -1794,7 +2840,7 @@ $("bShare").onclick = async () => {
   const d = await api("/api/shares", { title, items: picked(), days: 30 });
   if (!d.url) return alert("Could not create the link");
   await navigator.clipboard.writeText(d.url).catch(() => {});
-  prompt("Link created and copied (valid for 30 days):", d.url);
+  prompt("Link copied (valid 30 days)", d.url);
 };
 
 
@@ -1827,7 +2873,27 @@ async function showData() {
   dFill("fmine", D.opts.mine, "Any of my characters");     dFill("pmine", D.opts.mine, "My character: any");
   dFill("ftheirs", D.opts.theirs, "Any opponent character"); dFill("ptheirs", D.opts.theirs, "Their character: any");
   dFill("fstage", D.opts.stages, "Any stage");             dFill("pstage", D.opts.stages, "Stage: any");
+  dataRestore();
   refreshData();
+}
+
+const D_FILTERS = ["fopp", "fmine", "ftheirs", "fstage", "frange"];
+function dataSave() {
+  storeSet("data", { ...Object.fromEntries(D_FILTERS.map(id => [id, $(id).value])), unit: D.unit, window: D.window });
+}
+function paintUnit() {
+  document.querySelectorAll("[data-unit]").forEach(b => { const on = b.dataset.unit === D.unit; b.classList.toggle("on", on); b.setAttribute("aria-checked", on); });
+}
+let dataRestored = false;
+function dataRestore() {                           // once per launch: the filters you last used
+  if (dataRestored) return;
+  dataRestored = true;
+  const saved = storeGet("data", null);
+  if (!saved) return;
+  D_FILTERS.forEach(id => { if (saved[id] && [...$(id).options].some(o => o.value === saved[id])) $(id).value = saved[id]; });
+  if (saved.unit) D.unit = saved.unit;
+  if (saved.window) D.window = saved.window;
+  paintUnit();
 }
 
 let dataSeq = 0;
@@ -1836,6 +2902,7 @@ async function refreshData() {
   for (const [k, id] of [["opp", "fopp"], ["mine", "fmine"], ["theirs", "ftheirs"], ["stage", "fstage"], ["days", "frange"]])
     if ($(id).value) p.set(k, $(id).value);
   p.set("window", D.window || 10);
+  dataSave();
   const seq = ++dataSeq;
   $("dgrid").classList.add("loading"); $("kpis").classList.add("loading");      // keep the old frame while loading
   const data = await get("/api/stats/dashboard?" + p);
@@ -1852,19 +2919,21 @@ function drawData() {
   const filters = [["fopp", "vs "], ["fmine", "as "], ["ftheirs", "against "], ["fstage", "on "], ["frange", ""]]
     .filter(([id]) => $(id).value).map(([id, pre]) => pre + $(id).selectedOptions[0].textContent.replace(/^Last/, "in the last"));
   $("dNote").textContent = `${plural(d.record.games, "game")} and ${plural(d.sets.sets, "set")}` +
-    (filters.length ? " " + filters.join(", ") : "") + "." +
-    (d.undated_skipped ? ` ${plural(d.undated_skipped, "game")} with no real date (console clock not set) are left out of the time range.` : "");
+    (filters.length ? " " + filters.join(" · ") : "") +
+    (d.undated_skipped ? ` · ${plural(d.undated_skipped, "undated game")} left out` : "");
   drawKpis(d, sets);
   drawTrend(d, sets);
   drawMonths(d, sets);
-  drawBarList("cMatchups", "Matchups", "Your winrate against each character, compared with 50%", sets ? d.theirs.filter(r => r.set.sets) : d.theirs, sets, "matchups");
-  drawBarList("cStages", "Stages", "Your winrate on each stage, compared with 50%", sets ? d.stages.filter(r => r.set.sets) : d.stages, sets, "stages");
+  drawBarList("cMatchups", "Matchups", "Winrate vs each character", sets ? d.theirs.filter(r => r.set.sets) : d.theirs, sets, "matchups");
+  drawBarList("cStages", "Stages", "Winrate on each stage", sets ? d.stages.filter(r => r.set.sets) : d.stages, sets, "stages");
   drawHeat(d);
   drawMargins(d);
   drawLengths(d);
   drawOpponents(d);
   drawRecent(d);
   drawChars(d, sets);
+  drawTech(d);
+  drawKills(d);
 }
 
 // ---- card shell: title, controls, Chart/Table switch
@@ -1876,7 +2945,7 @@ function vcard(id, { title, sub = "", controls = "", body, table, legend = "", t
 }
 const cardWidth = id => Math.max(260, $(id).clientWidth - 34);
 function tableHtml(t) {
-  if (!t || !t.rows.length) return `<div class="vempty">Nothing to show.</div>`;
+  if (!t || !t.rows.length) return `<div class="vempty">Nothing to show</div>`;
   const num = new Set(t.num || []);
   return `<table class="vtable"><thead><tr>${t.head.map((h, i) => `<th${num.has(i) ? ' class="n"' : ""}>${esc(h)}</th>`).join("")}</tr></thead>
     <tbody>${t.rows.map(r => `<tr>${r.map((c, i) => `<td${num.has(i) ? ' class="n"' : ""}>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
@@ -1917,11 +2986,11 @@ function drawTrend(d, sets) {
   const wins = [5, 10, 20, 50].map(w => `<option value="${w}"${w === d.window ? " selected" : ""}>last ${w}</option>`).join("");
   vcard("cTrend", {
     title: "Form over time",
-    sub: `Winrate over your last ${d.window} ${noun}s, one point per ${noun}, oldest on the left`,
+    sub: `Winrate over the last ${d.window} ${noun}s`,
     controls: `<select id="twin" aria-label="Rolling window">${wins}</select>`,
     table: { head: ["#", "Date", "Result", `Rolling winrate`], num: [0, 3], rows: pts.slice().reverse().map(p => [p.n, p.date || "unknown", p.won ? "Won" : "Lost", pct(p.wr)]) },
     body: () => {
-      if (pts.length < 2) return `<div class="vempty">Need at least 2 ${noun}s with these filters to draw this.</div>`;
+      if (pts.length < 2) return `<div class="vempty">Need at least 2 ${noun}s</div>`;
       const W = cardWidth("cTrend"), H = 230, L = 38, R = 46, T = 10, B = 26;
       const x = i => L + (W - L - R) * i / (pts.length - 1), y = v => T + (H - T - B) * (1 - v);
       D.trend = { pts, x, y, L, R, W, H, T, B, noun };
@@ -1933,7 +3002,7 @@ function drawTrend(d, sets) {
       for (let i = 0; i < pts.length; i += step) ticks.push(i);
       const xt = ticks.map(i => `<text x="${x(i).toFixed(1)}" y="${H - 6}" text-anchor="${i === 0 ? "start" : "middle"}">${esc(pts[i].date ? `${MONTHS[+pts[i].date.slice(5, 7) - 1]} ’${pts[i].date.slice(2, 4)}` : `#${pts[i].n}`)}</text>`).join("");
       const last = pts[pts.length - 1];
-      return `<svg class="viz" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Rolling winrate, now ${pct(last.wr)}">
+      return `<svg class="viz" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Rolling winrate now ${pct(last.wr)}">
         ${grid}<line class="base" x1="${L}" x2="${W - R}" y1="${y(0)}" y2="${y(0)}"/>
         <path class="area" d="${area}"/>
         <line class="ref" x1="${L}" x2="${W - R}" y1="${y(.5)}" y2="${y(.5)}"/><text x="${W - R + 6}" y="${y(.5) + 4}">50%</text>
@@ -1952,11 +3021,11 @@ function drawMonths(d, sets) {
   const ms = d.months.map(m => ({ m: m.month, w: sets ? m.set_won : m.wins, l: sets ? m.set_lost : m.losses })).filter(m => m.w + m.l);
   const noun = sets ? "sets" : "games";
   vcard("cMonths", {
-    title: "Results by month", sub: `${noun[0].toUpperCase() + noun.slice(1)} won above the line, lost below`,
+    title: "Results by month", sub: ``,
     legend: ms.length ? legendWL() : "",
     table: { head: ["Month", "Won", "Lost", "Winrate"], num: [1, 2, 3], rows: ms.map(m => [monthName(m.m), m.w, m.l, pct(m.w / (m.w + m.l))]) },
     body: () => {
-      if (!ms.length) return `<div class="vempty">No dated ${noun} with these filters.</div>`;
+      if (!ms.length) return `<div class="vempty">No dated ${noun}s</div>`;
       const W = cardWidth("cMonths"), H = 210, L = 34, R = 8, T = 16, B = 24;
       const maxW = niceMax(Math.max(...ms.map(m => m.w), 1)), maxL = niceMax(Math.max(...ms.map(m => m.l), 1));
       const k = (H - T - B) / (maxW + maxL), y0 = T + maxW * k;
@@ -1999,7 +3068,7 @@ function drawBarList(id, title, sub, rows, sets, key) {
         : `<span class="b l" style="right:50%;width:${((.5 - v) * 100).toFixed(1)}%"></span>`;
       return `<span class="row-hit" ${tip(pct(v), r.name, `${w(r)}–${l(r)} in ${plural(n(r), noun)}`)}>
         <span class="nm">${esc(r.name)}<small>${n(r)}</small></span><span class="track"><span class="mid"></span>${bar}</span><span class="v">${pct(v)}</span></span>`;
-    }).join("")}</div>` : `<div class="vempty">Nothing with ${min}+ ${noun}s. Lower the minimum to see more.</div>`,
+    }).join("")}</div>` : `<div class="vempty">Nothing with ${min}+ ${noun}s</div>`,
   });
 }
 
@@ -2030,12 +3099,12 @@ function drawHeat(d) {
   const cell = {};
   d.heat.forEach(h => cell[h.theirs + "|" + h.stage] = h);
   vcard("cHeat", {
-    title: "Matchups on each stage", sub: "Your game winrate for each opponent character (rows) on each stage (columns). Faded: fewer than 3 games.",
+    title: "Matchups on each stage", sub: "Winrate by opponent character and stage · faded under 3 games",
     legend: chars.length ? `<div class="vlegend"><span>0%<span class="scale" style="background:linear-gradient(to right, var(--loss), var(--mid), var(--win))"></span>100%</span><span><i style="border:1px dashed var(--line)"></i>not played</span></div>` : "",
     table: { head: ["Character", "Stage", "Won", "Lost", "Winrate"], num: [2, 3, 4],
       rows: d.heat.slice().sort((a, b) => b.games - a.games).map(h => [h.theirs, h.stage, h.wins, h.losses, pct(h.winrate)]) },
     body: () => {
-      if (!chars.length || !stages.length) return `<div class="vempty">Nothing to show with these filters.</div>`;
+      if (!chars.length || !stages.length) return `<div class="vempty">Nothing to show</div>`;
       const head = `<span></span>` + stages.map(s => `<span class="h">${esc(s.replace("Pokemon Stadium", "Stadium").replace("Final Destination", "FD").replace("Fountain Of Dreams", "Fountain").replace(" N64", ""))}</span>`).join("");
       const body = chars.map(c => `<span class="r">${esc(c)}</span>` + stages.map(s => {
         const h = cell[c + "|" + s];
@@ -2051,13 +3120,13 @@ function drawHeat(d) {
 function drawMargins(d) {
   const ms = d.margins.filter(m => m.margin !== -4 || m.games);
   const total = ms.reduce((a, m) => a + m.games, 0);
-  const lab = m => m.margin > 0 ? `Won with ${plural(m.margin, "stock")} left` : `Lost, they had ${plural(-m.margin, "stock")} left`;
+  const lab = m => m.margin > 0 ? `Won with ${plural(m.margin, "stock")} left` : `Lost (they had ${plural(-m.margin, "stock")} left)`;
   vcard("cMargins", {
-    title: "How close games were", sub: "Stocks the winner had left at the end. Left: games you lost. Right: games you won.",
+    title: "How close games were", sub: "Winner's stocks left · losses on the left",
     legend: total ? legendWL("You won", "You lost") : "",
     table: { head: ["Result", "Games"], num: [1], rows: ms.map(m => [lab(m), m.games]) },
     body: () => {
-      if (!total) return `<div class="vempty">No finished games with these filters.</div>`;
+      if (!total) return `<div class="vempty">No finished games</div>`;
       const W = cardWidth("cMargins"), H = 190, L = 8, R = 8, T = 18, B = 40;
       const max = Math.max(...ms.map(m => m.games), 1), k = (H - T - B) / max;
       const slot = (W - L - R) / ms.length, bw = Math.min(24, slot * .55), y0 = H - B;
@@ -2084,10 +3153,10 @@ function drawLengths(d) {
   const bs = d.lengths.filter((b, i) => b.games || d.lengths.slice(i).some(x => x.games) && d.lengths.slice(0, i + 1).some(x => x.games));
   const total = bs.reduce((a, b) => a + b.games, 0);
   vcard("cLengths", {
-    title: "Game length", sub: `How long your games last, in minutes${d.avg_seconds ? `. Average ${fmtT(Math.round(d.avg_seconds))}` : ""}`,
+    title: "Game length", sub: `Minutes${d.avg_seconds ? ` · average ${fmtT(Math.round(d.avg_seconds))}` : ""}`,
     table: { head: ["Length", "Games", "Won", "Lost", "Winrate"], num: [1, 2, 3, 4], rows: bs.map(b => [b.label, b.games, b.wins, b.losses, pct(b.winrate)]) },
     body: () => {
-      if (!total) return `<div class="vempty">No games with these filters.</div>`;
+      if (!total) return `<div class="vempty">No games</div>`;
       const W = cardWidth("cLengths"), H = 190, L = 8, R = 8, T = 18, B = 24;
       const max = Math.max(...bs.map(b => b.games), 1), k = (H - T - B) / max;
       const slot = (W - L - R) / bs.length, bw = Math.min(24, slot * .55), y0 = H - B;
@@ -2107,24 +3176,24 @@ function drawOpponents(d) {
   const rows = d.opponents.slice().sort((a, b) => b.games - a.games || (b.last || "").localeCompare(a.last || ""));
   const shown = D.oppAll ? rows : rows.slice(0, 12);
   vcard("cOpponents", {
-    title: "Opponents", sub: "Everyone you've played, most played first. Click a name to filter the page to them.", toggle: false,
+    title: "Opponents", sub: "Most played first · a name opens head-to-head · the row filters this page", toggle: false,
     controls: rows.length > 12 ? `<button data-oppall>${D.oppAll ? "Show fewer" : `Show all ${rows.length}`}</button>` : "",
     body: () => rows.length ? `<table class="vtable"><thead><tr><th>Opponent</th><th class="n">Games</th><th></th><th class="n">Winrate</th><th class="n">Sets</th><th class="n">Last played</th></tr></thead><tbody>
-      ${shown.map(r => `<tr data-fopp="${esc(r.name)}"><td><a class="link">${esc(r.name)}</a></td><td class="n">${r.wins}–${r.losses}</td>
+      ${shown.map(r => `<tr data-fopp="${esc(r.name)}"><td>${r.id ? `<a class="link" data-h2h="${r.id}" data-name="${esc(r.name)}" title="Head-to-head">${esc(r.name)}</a>` : esc(r.name)}</td><td class="n">${r.wins}–${r.losses}</td>
         <td style="width:28%"><span class="wl" ${tip(`${r.wins}–${r.losses}`, r.name, pct(r.winrate) + " of games won")}>${r.wins ? `<span class="w" style="flex:${r.wins}"></span>` : ""}${r.losses ? `<span class="l" style="flex:${r.losses}"></span>` : ""}</span></td>
         <td class="n">${pct(r.winrate)}</td><td class="n">${r.set.sets ? `${r.set.won}–${r.set.lost}` : "-"}</td><td class="n">${esc(r.last || "-")}</td></tr>`).join("")}
-      </tbody></table>` : `<div class="vempty">No opponents with these filters.</div>`,
+      </tbody></table>` : `<div class="vempty">No opponents</div>`,
   });
 }
 
 function drawRecent(d) {
   vcard("cRecent", {
-    title: "Recent sets", sub: "Your last 10 sets. Click one to open it.", toggle: false,
+    title: "Recent sets", sub: "Your last 10 sets", toggle: false,
     body: () => d.recent_sets.length ? `<table class="vtable"><tbody>${d.recent_sets.map(s => `<tr>
       <td><a class="link" data-s="${s.id}" data-label="${esc(s.label || "")}">${esc(s.label || "Set")}</a>${s.event ? `<div class="muted" style="font-size:.78rem">${esc(s.event)}</div>` : ""}</td>
       <td class="n">${s.wins}–${s.losses}</td>
       <td>${s.won == null ? `<span class="res">even</span>` : `<span class="res ${s.won ? "won" : "lost"}"><i></i>${s.won ? "Won" : "Lost"}</span>`}</td>
-      <td class="n muted">${esc(s.date || "")}</td></tr>`).join("")}</tbody></table>` : `<div class="vempty">No sets with these filters. Games count toward sets once they're saved in one.</div>`,
+      <td class="n muted">${esc(s.date || "")}</td></tr>`).join("")}</tbody></table>` : `<div class="vempty">No sets</div>`,
   });
 }
 
@@ -2137,6 +3206,110 @@ function drawChars(d, sets) {
     body: () => `<div class="blist">${rows.map(r => `<span class="row-hit" ${tip(plural(r.games, "game"), r.name, `${pct(r.winrate)} won (${r.wins}–${r.losses})`)}>
       <span class="nm">${esc(r.name)}</span><span class="track"><span class="b u" style="width:${(r.games / max * 100).toFixed(1)}%"></span></span><span class="v">${r.games}</span></span>`).join("")}</div>`,
   });
+}
+
+// ---- technical stats from the replays: you vs your opponents
+const TECH_ROWS = [
+  ["l_cancel", "L-cancels", v => pct(v), 1],
+  ["neutral_share", "Neutral wins", v => pct(v), 1],
+  ["openings_per_kill", "Openings per kill", v => v == null ? "-" : v.toFixed(1), -1],
+  ["damage_per_opening", "Damage per opening", v => v == null ? "-" : v.toFixed(1) + "%", 1],
+  ["counter_hits", "Counter hits", v => v ?? "-", 1],
+  ["kills", "Kills", v => v ?? "-", 1],
+];
+function techCompare(t, themName) {                 // -> rows of [label, yours, theirs, which is better]
+  const mine = { ...t.mine }, theirs = { ...(t.theirs || {}) };
+  const nw = (mine.neutral_wins || 0) + (theirs.neutral_wins || 0);
+  mine.neutral_share = nw ? mine.neutral_wins / nw : null;
+  theirs.neutral_share = nw ? theirs.neutral_wins / nw : null;
+  return TECH_ROWS.map(([k, label, fmt, dir]) => {
+    const a = mine[k], b = theirs[k];
+    const better = a == null || b == null || a === b ? 0 : (a > b) === (dir > 0) ? 1 : 2;
+    return [label, fmt(a), fmt(b), better];
+  });
+}
+const techGrid = (rows, them) => `<div class="vs2"><span class="h"></span><span class="h n">You</span><span class="h n">${esc(them)}</span>
+  ${rows.map(([label, a, b, better]) => `<span>${esc(label)}</span><span class="n${better === 1 ? " best" : ""}">${esc(a)}</span><span class="n${better === 2 ? " best" : ""}">${esc(b)}</span>`).join("")}</div>`;
+function drawTech(d) {
+  const t = d.tech;
+  vcard("cTech", {
+    title: "Your play", sub: t ? `From ${plural(t.mine.games, "game")} with replay stats · bold is better` : "",
+    table: t ? { head: ["Stat", "You", "Opponents"], num: [1, 2], rows: techCompare(t).map(r => r.slice(0, 3)) } : null,
+    body: () => t ? techGrid(techCompare(t), "Opponents") : `<div class="vempty">No replay stats yet</div>`,
+  });
+}
+function killList(moves) {
+  if (!moves.length) return `<div class="vempty">No kills</div>`;
+  const max = moves[0].kills;
+  return `<div class="blist">${moves.map(m => `<span class="row-hit" ${tip(plural(m.kills, "kill"), m.move)}>
+    <span class="nm">${esc(m.move)}</span><span class="track"><span class="b u" style="width:${(m.kills / max * 100).toFixed(1)}%"></span></span><span class="v">${m.kills}</span></span>`).join("")}</div>`;
+}
+function drawKills(d) {
+  const t = d.tech, side = D.killSide || "mine";
+  const moves = t ? (side === "mine" ? t.my_kill_moves : t.their_kill_moves) : [];
+  vcard("cKills", {
+    title: "Kill moves", sub: side === "mine" ? "What you take stocks with" : "What takes your stocks",
+    controls: `<span class="seg"><button data-kside="mine" class="${side === "mine" ? "on" : ""}">Yours</button><button data-kside="theirs" class="${side === "theirs" ? "on" : ""}">Theirs</button></span>`,
+    table: { head: ["Move", "Kills"], num: [1], rows: moves.map(m => [m.move, m.kills]) },
+    body: () => t ? killList(moves) : `<div class="vempty">No replay stats yet</div>`,
+  });
+}
+
+// ---------- head to head: your history against one player ----------
+const resDot = won => won == null ? "n" : won ? "w" : "l";
+async function showH2h() {
+  const id = view.id;
+  const box = $("h2hPage");
+  if (box.dataset.id !== String(id)) box.innerHTML = `<div class="vempty">Loading</div>`;
+  box.dataset.id = id;
+  let d;
+  try { d = await send("/api/stats/h2h/" + id, "GET"); } catch (e) { box.innerHTML = `<div class="vempty">${esc(e.message)}</div>`; return; }
+  if (view.mode !== "h2h" || view.id !== id) return;
+  view.name = d.name;
+  const r = d.record, s = d.sets, t = d.tech;
+  const kpis = [
+    { lbl: "Game record", val: r.games ? `${r.wins}–${r.losses}` : "-", sub: pct(r.winrate) + " won", hero: true },
+    { lbl: "Set record", val: s.sets ? `${s.won}–${s.lost}` : "-", sub: s.sets ? pct(s.winrate) + " won" : "No finished sets" },
+  ];
+  if (t && t.neutral_win_rate != null) kpis.push({ lbl: "Neutral wins", val: pct(t.neutral_win_rate), sub: "of openings in neutral" });
+  if (t && t.mine.l_cancel != null) kpis.push({ lbl: "L-cancels", val: pct(t.mine.l_cancel), sub: t.theirs?.l_cancel != null ? `theirs ${pct(t.theirs.l_cancel)}` : "" });
+
+  const setRows = d.set_list.map(x => `<tr>
+      <td><a class="link" data-s="${x.id}" data-label="${esc(x.label || "")}">${esc(x.label || "Set")}</a>${x.event ? `<div class="muted" style="font-size:.78rem">${esc(x.event)}</div>` : ""}</td>
+      <td class="n">${x.wins}–${x.losses}</td>
+      <td><span class="gdots">${x.games.map((g, i) => `<i class="${resDot(g.won)}" ${tip(g.won == null ? "No result" : g.won ? "Won" : "Lost", `Game ${i + 1}${g.stage ? " · " + g.stage : ""}`, `${g.mine} vs ${g.theirs}`)}></i>`).join("")}</span></td>
+      <td>${x.won == null ? `<span class="res">even</span>` : `<span class="res ${x.won ? "won" : "lost"}"><i></i>${x.won ? "Won" : "Lost"}</span>`}</td>
+      <td class="n muted">${esc(x.date || "")}</td></tr>`).join("");
+  const stageRows = d.stages.map(x => `<tr><td>${esc(x.name)}</td><td class="n">${x.wins}–${x.losses}</td>
+      <td style="width:26%">${wlCell(x.wins, x.losses, x.name)}</td>
+      <td class="n">${x.mine || "-"}</td><td class="n">${x.theirs || "-"}</td><td class="n">${x.starter || "-"}</td></tr>`).join("");
+  const muRows = d.matchups.map(x => `<tr><td>${esc(x.mine)} vs ${esc(x.theirs)}</td><td class="n">${x.wins}–${x.losses}</td>
+      <td style="width:40%">${wlCell(x.wins, x.losses, `${x.mine} vs ${x.theirs}`)}</td></tr>`).join("");
+  const games = d.game_trend;
+  box.innerHTML = `
+    <a class="link" data-back>Back</a>
+    <h1>You vs ${esc(d.name)}</h1>
+    <div class="h2h-sub">${d.first ? `${esc(d.first)} to ${esc(d.last)} · ` : ""}${plural(r.games, "game")} · ${plural(d.set_list.length, "set")}
+      · <a class="link" data-lib='${esc(JSON.stringify({ player_id: d.id, name: d.name }))}'>Their hub</a></div>
+    <div class="kpis">${kpis.map(k => `<div class="kpi${k.hero ? " hero" : ""}"><div class="lbl">${k.lbl}</div><div class="val">${esc(k.val)}</div><div class="sub">${esc(k.sub || "")}</div></div>`).join("")}</div>
+    <div class="dgrid">
+      <section class="vcard wide"><div class="vhead"><div class="t"><h3>Over time</h3></div></div>
+        <div class="vsub">Every game, oldest first${d.set_trend.length ? " · then every set" : ""}</div>
+        ${games.length ? `<div class="strip">${games.map(g => `<i class="${resDot(g.won)}" ${tip(g.won ? "Won" : "Lost", `Game ${g.n}${g.date ? " · " + g.date : ""}`, `Last 5: ${pct(g.wr)}`)}></i>`).join("")}</div>` : `<div class="vempty">No finished games</div>`}
+        ${d.set_trend.length ? `<div class="strip" style="margin-top:.6rem">${d.set_trend.map(x => `<i class="${resDot(x.won)}" style="width:22px" ${tip(x.won ? "Won" : "Lost", `Set ${x.n}`)}></i>`).join("")}</div>` : ""}
+        ${games.length ? legendWL() : ""}</section>
+      <section class="vcard wide"><div class="vhead"><div class="t"><h3>Sets</h3></div></div>
+        ${setRows ? `<table class="vtable"><tbody>${setRows}</tbody></table>` : `<div class="vempty">No sets yet</div>`}</section>
+      <section class="vcard wide"><div class="vhead"><div class="t"><h3>Stages</h3></div></div>
+        <div class="vsub">Picks: after a game, the loser picks the next stage</div>
+        ${stageRows ? `<table class="vtable"><thead><tr><th>Stage</th><th class="n">Games</th><th></th><th class="n">Your picks</th><th class="n">Theirs</th><th class="n">Game 1</th></tr></thead><tbody>${stageRows}</tbody></table>` : `<div class="vempty">No stages</div>`}</section>
+      <section class="vcard wide"><div class="vhead"><div class="t"><h3>Matchups</h3></div></div>
+        ${muRows ? `<table class="vtable"><tbody>${muRows}</tbody></table>` : `<div class="vempty">No games</div>`}</section>
+      <section class="vcard"><div class="vhead"><div class="t"><h3>Your play</h3></div></div>
+        ${t ? `<div class="vsub">From ${plural(t.mine.games, "game")} with replay stats · bold is better</div>${techGrid(techCompare(t), d.name)}` : `<div class="vempty">No replay stats yet</div>`}</section>
+      <section class="vcard"><div class="vhead"><div class="t"><h3>Kill moves</h3></div></div>
+        ${t ? `<div class="vsub">Yours</div>${killList(t.my_kill_moves.slice(0, 5))}<div class="vsub" style="margin-top:.8rem">${esc(d.name)}'s</div>${killList(t.their_kill_moves.slice(0, 5))}` : `<div class="vempty">No replay stats yet</div>`}</section>
+    </div>`;
 }
 
 // ---- tooltip (enhances; every number is also in the Table view)
@@ -2179,9 +3352,12 @@ $("dataPage").addEventListener("click", e => {
   const t = e.target;
   if (t.dataset.vview) { const [id, mode] = t.dataset.vview.split("|"); D.views[id] = mode; drawData(); }
   else if ("oppall" in t.dataset) { D.oppAll = !D.oppAll; drawData(); }
+  else if (t.dataset.kside) { D.killSide = t.dataset.kside; drawData(); }
+  else if (t.closest("[data-h2h]")) return;          // opens head-to-head (the page-wide handler)
   else if (t.dataset.unit) {
     D.unit = t.dataset.unit;
-    document.querySelectorAll("[data-unit]").forEach(b => { b.classList.toggle("on", b === t); b.setAttribute("aria-checked", b === t); });
+    paintUnit();
+    dataSave();
     drawData();
   } else {
     const tr = t.closest("tr[data-fopp]");
@@ -2213,7 +3389,7 @@ $("pgo").onclick = async () => {
     theirs: $("ptheirs").value || null, stage: $("pstage").value || null, best_of: +$("pbest").value,
   };
   const d = await api("/api/stats/predict", body);
-  if (!d.trained_on) { $("prediction").innerHTML = `<div class="dnote">No games to learn from yet.</div>`; return; }
+  if (!d.trained_on) { $("prediction").innerHTML = `<div class="dnote">No games yet</div>`; return; }
 
   const bars = d.scores.map(sc => {
     const won = +sc.score[0] > +sc.score[2];
@@ -2227,8 +3403,8 @@ $("pgo").onclick = async () => {
   const factors = d.factors.map(f =>
     `<tr><td>${esc(niceFactor(f.name))}<td class="${f.weight >= 0 ? "good" : "bad"}">${f.weight >= 0 ? "▲ helps" : "▼ hurts"} (${f.weight > 0 ? "+" : ""}${f.weight})</tr>`).join("");
   const quality = d.model
-    ? `Tested on your newest ${d.model.tested_on} games (after learning from the older ones), the model picked the winner ${pct(d.model.model_accuracy)} of the time, versus ${pct(d.model.baseline_accuracy)} for always guessing your usual result.`
-    : `Not enough games yet to test the model (it needs at least 40).`;
+    ? `Accuracy ${pct(d.model.model_accuracy)} on your newest ${d.model.tested_on} games (baseline ${pct(d.model.baseline_accuracy)})`
+    : `Needs 40+ games to test accuracy`;
 
   $("prediction").innerHTML = `
     <div class="kpis">
@@ -2241,7 +3417,7 @@ $("pgo").onclick = async () => {
       <section class="vcard">${hist ? `<div class="vhead"><div class="t"><h3>Your history here</h3></div></div><table class="vtable"><tbody>${hist}</tbody></table>` : ""}
         ${factors ? `<div class="vhead" style="margin-top:.8rem"><div class="t"><h3>What moved the estimate</h3></div></div><table class="vtable"><tbody>${factors}</tbody></table>` : ""}</section>
     </div>
-    <p class="muted" style="font-size:.85rem">${quality} Learned from ${d.trained_on} games. ${d.stage_mixed ? "The stage you picked is used for game 1 only; the rest of the set uses your average over the stages you usually play. " : "Every game in the set is given the same win chance. "}It assumes games don't affect each other, so treat it as a rough guide.</p>`;
+    <p class="muted" style="font-size:.85rem">${quality} · Learned from ${d.trained_on} games${d.stage_mixed ? " · Stage applies to game 1 only" : ""} · Rough guide</p>`;
 };
 
 // ---------- explorer (dropdowns, no SQL) ----------
@@ -2261,6 +3437,7 @@ async function exEnsureOptions() {
   dFill("exStage", EX.stages, "Any stage");
   dFill("exEvent", EX.events, "Any event");
   exSortOptions();
+  exRestore();
 }
 let exWasList = true;
 function exSortOptions() {
@@ -2292,12 +3469,14 @@ function exBody() {
 const EX_INPUTS = ["exPersp", "exGroup", "exSort", "exOpp", "exMine", "exTheirs", "exStage", "exEvent", "exResult", "exInSet", "exVideo", "exFrom", "exTo", "exMinM", "exMaxM"];
 EX_INPUTS.forEach(id => $(id).addEventListener("change", () => {
   if (id === "exGroup" || id === "exPersp") exSortOptions();
+  storeSet("explore", EX_SAVED());
   view.page = 1;
   render();
 }));
 $("exReset").onclick = () => {
   EX_INPUTS.forEach(id => { const el = $(id); if (el.type === "checkbox") el.checked = false; else if (el.tagName === "SELECT") el.selectedIndex = 0; else el.value = ""; });
   exSortOptions();
+  storeSet("explore", null);
   view.page = 1;
   render();
 };
@@ -2315,9 +3494,10 @@ function exDrill(drill) {
   set("exStage", drill.stage); set("exEvent", drill.event); set("exFrom", drill.date_from); set("exTo", drill.date_to);
   $("exGroup").value = "none";
   exSortOptions();
+  storeSet("explore", EX_SAVED());
   view.page = 1;
   render();
 }
 
-render();
+prepareView().then(render);
 </script>
