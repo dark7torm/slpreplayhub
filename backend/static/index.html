@@ -562,6 +562,7 @@
     <summary id="sCharSummary">Any character</summary>
     <div id="schars" class="character-picker"></div>
   </details>
+  <div id="scolors" class="color-picker" style="flex-basis:100%;order:99"></div>
   <select id="sidmode" title="Tag or connect code">
     <option value="tag">Tag (offline)</option>
     <option value="code">Code (online)</option>
@@ -695,6 +696,26 @@
     </div>
   </section>
 
+  <section class="set-group" aria-labelledby="sgParrygg">
+    <h2 id="sgParrygg">parry.gg</h2>
+    <div class="set-rows">
+      <div class="set-row">
+        <div class="set-label"><label for="setPg">API key</label>
+          <p>developer.parry.gg</p></div>
+        <div class="set-control">
+          <input type="password" id="setPg" autocomplete="off" spellcheck="false">
+          <button id="setPgSave" class="primary">Save</button>
+          <button id="setPgRemove">Remove</button>
+          <span class="set-status" id="setPgStatus" aria-live="polite"></span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="set-group" aria-labelledby="sgDeleted">
+    <h2 id="sgDeleted">Recently deleted sets</h2>
+    <div class="set-rows" id="setDeleted"></div>
+  </section>
+
   <section class="set-group" aria-labelledby="sgStorage" data-desktop>
     <h2 id="sgStorage">Storage</h2>
     <div class="set-rows">
@@ -804,10 +825,12 @@
     <label><input type="radio" name="mode" value="old"> Existing set</label>
   </div>
   <div id="nf">
-    <div class="row"><label>Label</label><input type="text" id="label"></div>
+    <div class="row"><label>Label</label><input type="text" id="label" placeholder="Blank: the players' names"></div>
     <div class="row"><label>Event</label><input type="text" id="event"></div>
     <div class="row"><label>Date</label><input type="date" id="date"></div>
     <div class="row"><label>Link</label><input type="text" id="nu" placeholder="start.gg/parry.gg link"></div>
+    <div class="muted" id="nuk" aria-live="polite" style="text-align:right;font-size:.85rem"></div>
+    <div class="row" id="bsetRow" style="display:none"><label>Bracket set</label><select id="bset"></select></div>
   </div>
   <div id="of" style="display:none">
     <div class="row"><label>Set</label><select id="oset"></select></div>
@@ -946,13 +969,13 @@ addEventListener("popstate", async () => {
 let view = readHash() || (s => s && MODES.includes(s.mode) ? s : null)(storeGet("view", null)) || { mode: "library" };
 let games, sides, players;                         // filled in when a page or dialog opens
 let editId, editSource;
-const PAGE_SIZE = 50;
+const PAGE_SIZES = [20, 50, 100, 200];
+const pageSize = () => PAGE_SIZES.includes(+localStorage.perPage) ? +localStorage.perPage : 50;
 const selection = new Map();                       // ticked rows survive search/page changes: "game:12" -> { kind, id, game }
 const selKey = (kind, id) => kind + ":" + id;
 const folderPicks = new Map();                     // ticked library folder -> the selection keys it added
 let renderSeq = 0;
 let pending = 0;
-const PIPELINE_PAGE = 20;                          // likely sets shown per page on the To review tab
 
 // ---------- top navigation ----------
 const NAV = { home: "My Hub", pipeline: "To review", coaching: "Coaching", vods: "VODs", all: "All games", explore: "Explorer", shares: "Shared links", data: "Data", settings: "Settings" };
@@ -1010,7 +1033,7 @@ function later(text, commit, keys = [], onUndo) {
   keys.forEach(k => { hiddenKeys.add(k); selection.delete(k); });
   undoJob = job;
   toastShow(text, true);
-  job.timer = setTimeout(job.run, 6000);
+  job.timer = setTimeout(job.run, 10000);           // long enough to notice the Undo button
   hidePending();
   updateBar();
 }
@@ -1353,10 +1376,10 @@ const COSTUMES = {
 const SWATCH = { Red: "#d63031", Blue: "#2d6cdf", Green: "#2e9e44", Black: "#222", White: "#fff", Yellow: "#f1c40f",
   Pink: "#f06fa8", Purple: "#8e44ad", Orange: "#f39c12", Cyan: "#22c1c3", Daisy: "#f5a623" };
 
-function renderColorPicker() {
-  const box = $("zcolors");
+function renderColorPicker(charsId = "zchars", colorsId = "zcolors") {
+  const box = $(colorsId);
   const kept = new Set([...box.querySelectorAll("input:checked")].map(i => i.value));
-  const chosen = [...$("zchars").querySelectorAll("input:checked")].map(i => i.value);
+  const chosen = [...$(charsId).querySelectorAll("input:checked")].map(i => i.value);
   box.innerHTML = chosen.length
     ? `<span class="muted">Colors (blank = any):</span>` +
       chosen.map(ch => `<div class="color-row"><span>${esc(ch)}</span>` +
@@ -1367,14 +1390,14 @@ function renderColorPicker() {
         }).join("") + `</div>`).join("")
     : "";
 }
-$("zchars").addEventListener("change", renderColorPicker);
+$("zchars").addEventListener("change", () => renderColorPicker());
 renderColorPicker();
 
-function chosenCostumes() {                          // -> {"Falco": [1, 2], ...} keyed by stored character name
+function chosenCostumes(charsId = "zchars", colorsId = "zcolors") {   // -> {"Falco": [1, 2], ...} keyed by stored character name
   const out = {};
-  for (const input of $("zcolors").querySelectorAll("input:checked")) {
+  for (const input of $(colorsId).querySelectorAll("input:checked")) {
     const [ui, i] = input.value.split("|");
-    if (!$("zchars").querySelector(`input[value="${CSS.escape(ui)}"]:checked`)) continue;
+    if (!$(charsId).querySelector(`input[value="${CSS.escape(ui)}"]:checked`)) continue;
     for (const name of (DB_NAMES[ui] || ui).split(",")) (out[name] ||= []).push(+i);
   }
   return out;
@@ -1415,7 +1438,7 @@ const selectedGames = () => [...selection.values()].filter(s => s.kind === "game
 
 // Fetches one page of games and the total match count (from the X-Total-Count header).
 async function getGamesPage(params, page) {
-  const qs = (params ? params + "&" : "") + `page=${page}&per_page=${PAGE_SIZE}`;
+  const qs = (params ? params + "&" : "") + `page=${page}&per_page=${pageSize()}`;
   const r = await fetch("/api/games?" + qs);
   return { items: await r.json(), total: +r.headers.get("X-Total-Count") || 0 };
 }
@@ -1424,13 +1447,22 @@ function pagerMarkup(page, perPage, total, unit) {
   const pages = Math.max(1, Math.ceil(total / perPage));
   const from = total ? (page - 1) * perPage + 1 : 0;
   const to = Math.min(page * perPage, total);
+  const sizes = PAGE_SIZES.map(n => `<option value="${n}"${n === perPage ? " selected" : ""}>${n}</option>`).join("");
   return `<span>${from}-${to} of ${total}${unit}</span>
     <span class="pages">
+      <label>Per page <select id="perPage">${sizes}</select></label>
       <button data-page="${page - 1}" ${page <= 1 ? "disabled" : ""}>Previous</button>
       <span>Page ${page} of ${pages}</span>
       <button data-page="${page + 1}" ${page >= pages ? "disabled" : ""}>Next</button>
     </span>`;
 }
+
+$("pager").addEventListener("change", e => {
+  if (e.target.id !== "perPage") return;
+  localStorage.perPage = e.target.value;            // kept for every list and the next launch
+  view.page = 1;
+  render();
+});
 
 // If a link is given (or was pasted into the Event box), look it up so the title and date are filled in.
 async function resolveEvent(eventText, linkText, dateText) {
@@ -1799,8 +1831,8 @@ async function render() {
 
   } else if (view.mode === "pipeline") {
     const page = view.page || 1;
-    const p = await get(`/api/pipeline?page=${page}&per_page=${PIPELINE_PAGE}`);
-    const pages = Math.max(1, Math.ceil(p.total_groups / PIPELINE_PAGE));
+    const p = await get(`/api/pipeline?page=${page}&per_page=${pageSize()}`);
+    const pages = Math.max(1, Math.ceil(p.total_groups / pageSize()));
     if (!p.groups.length && page > 1) { view.page = pages; return render(); }
     crumbs = p.total_games
       ? `${p.total_games} game${p.total_games === 1 ? "" : "s"} to review <span class="badge">${p.total_groups} likely set${p.total_groups === 1 ? "" : "s"}</span>` +
@@ -1815,7 +1847,7 @@ async function render() {
         <a class="link" data-rgrp="${i}" style="margin-left:.6rem">select</a>
         <a class="link" data-rdel="${i}" style="margin-left:.6rem">delete</a></td></tr>`;
     });
-    pagerHtml = pagerMarkup(page, PIPELINE_PAGE, p.total_groups, " sets");
+    pagerHtml = pagerMarkup(page, pageSize(), p.total_groups, " sets");
 
   } else if (view.mode === "explore") {
     await exEnsureOptions();
@@ -1855,10 +1887,10 @@ async function render() {
   } else {                                          // search
     const page = view.page || 1;
     const res = await getGamesPage(view.params, page);
-    const pages = Math.max(1, Math.ceil(res.total / PAGE_SIZE));
+    const pages = Math.max(1, Math.ceil(res.total / pageSize()));
     if (!res.items.length && page > 1) { view.page = pages; return render(); }
     list = res.items;
-    pagerHtml = pagerMarkup(page, PAGE_SIZE, res.total, "");
+    pagerHtml = pagerMarkup(page, pageSize(), res.total, "");
   }
 
   const vmap = list.length ? await api("/api/videos/for-games", { ids: list.map(g => g.id) }).catch(() => ({})) : {};
@@ -1976,7 +2008,7 @@ document.body.addEventListener("click", async e => {
   else if (d.lib) { view = { mode: "library", ...JSON.parse(d.lib) }; render(); }
   else if (d.rplayer) renamePlayer(d.rplayer, d.name);
   else if (d.eevt !== undefined) openEventEdit(d.eevt, d.url);
-  else if (d.page) { view.page = +d.page; render(); }
+  else if (d.page) { view.page = +d.page; render(); window.scrollTo(0, 0); }
   else if (d.eset) openEdit(JSON.parse(d.eset));
   else if ("setme" in d) { await api("/api/players/" + $("meSel").value + "/me", {}); render(); }
   else if (d.copy) { await navigator.clipboard.writeText(d.copy).catch(() => prompt("Copy this link:", d.copy)); }
@@ -2067,6 +2099,8 @@ function searchParams() {
   const p = new URLSearchParams();
   const chars = [...$("schars").querySelectorAll("input:checked")].map(i => DB_NAMES[i.value] || i.value);
   if (chars.length) p.set("char", chars.join(","));
+  const colors = chosenCostumes("schars", "scolors");
+  if (Object.keys(colors).length) p.set("costumes", JSON.stringify(colors));
   const text = $("player").value.trim();
   if (text) p.set($("sidmode").value, text);       // "tag" or "code"
   if ($("stage").value) p.set("stage", $("stage").value);
@@ -2090,6 +2124,7 @@ function resetSearchPanel() {
   $("evt").value = "";
   $("unsorted").checked = false;
   $("schars").querySelectorAll("input:checked").forEach(i => i.checked = false);
+  $("scolors").innerHTML = "";
   updateSearchSummary();
   $("sCharDropdown").open = false;
 }
@@ -2117,7 +2152,7 @@ $("searchPanel").addEventListener("input", e => {
 $("searchPanel").addEventListener("change", e => {
   if (e.target.id === "player") return;
   if (e.target.id === "sidmode") $("player").placeholder = e.target.value === "code" ? "Code (KBK#123)" : "Tag";
-  if (e.target.closest("#schars")) updateSearchSummary();
+  if (e.target.closest("#schars")) { updateSearchSummary(); renderColorPicker("schars", "scolors"); }
   applySearch();                                   // any dropdown or checkbox: filter right away
 });
 document.addEventListener("click", e => {          // close the character dropdowns when clicking elsewhere
@@ -2291,10 +2326,21 @@ $("bSet").onclick = async () => {
         </div>
       </div>`).join("");
 
-    $("label").value = sides.map(s => s.current || s.key.tag || "").filter(Boolean).join(" vs ");
+    $("label").value = autoLabel();
+    $("label").dataset.auto = "1";                   // follows the player names until you type your own
+    $("label").dataset.bracket = "";
     $("date").value = (chosen[0].played_at || "").slice(0, 10);
+    // the same tournament as the set you just saved (within a few days): start with its event and link
+    const near = lastSetEvent && $("date").value && lastSetEvent.date &&
+      Math.abs(new Date($("date").value) - new Date(lastSetEvent.date)) <= 3 * 86400000;
+    $("event").value = near ? lastSetEvent.event || "" : "";
+    $("nu").value = near ? lastSetEvent.url || "" : "";
+    $("nuk").textContent = "";
+    bracketSets = [];
+    $("bsetRow").style.display = "none";
     $("sd").dataset.ids = JSON.stringify(ids);
     $("sd").showModal();
+    if ($("nu").value.trim()) loadBracket();
   } catch (err) {
     alert("Could not open the dialog: " + err.message);
   }
@@ -2302,11 +2348,92 @@ $("bSet").onclick = async () => {
 
 $("scancel").onclick = () => $("sd").close();
 
+let lastSetEvent = null;                           // { event, url, date } of the last new set saved
+const autoLabel = () => [...document.querySelectorAll("#sides input[data-i]")]
+  .map(i => i.value.trim() || sides[+i.dataset.i].key.tag || "").filter(Boolean).join(" vs ");
+let bracketSets = [], bracketSeq = 0, bracketTimer;
+$("sides").addEventListener("input", () => {
+  if ($("label").dataset.auto) $("label").value = autoLabel();
+  clearTimeout(bracketTimer);                       // new names: look again once typing stops
+  if (/(start|parry)\.gg\//.test($("nu").value)) bracketTimer = setTimeout(loadBracket, 700);
+});
+
+// The players' sets in the start.gg bracket, best match first; picking one names the set.
+async function loadBracket() {
+  const url = $("nu").value.trim(), seq = ++bracketSeq;
+  const row = $("bsetRow"), sel = $("bset");
+  if (!/(start|parry)\.gg\//.test(url)) { row.style.display = "none"; return; }
+  const names = [...document.querySelectorAll("#sides input[data-i]")]
+    .map(i => i.value.trim() || sides[+i.dataset.i].key.tag || "").filter(Boolean);
+  if (!names.length) { row.style.display = "none"; $("nuk").textContent = "Add the players' names to find their sets"; return; }
+  $("nuk").textContent = "Finding their sets in the bracket";
+  let d;
+  try {
+    const r = await fetch("/api/bracket/sets?" + new URLSearchParams({ url, names: names.join(",") }));
+    d = await r.json();
+    if (!r.ok) throw new Error(typeof d.detail === "string" ? d.detail : "lookup failed");
+  } catch (err) {
+    if (seq === bracketSeq) { row.style.display = "none"; $("nuk").textContent = err.message; }
+    return;
+  }
+  if (seq !== bracketSeq) return;                   // the link or names changed while waiting
+  if (!$("event").value.trim()) $("event").value = d.event;
+  bracketSets = d.sets;
+  if (!d.sets.length) {
+    row.style.display = "none";
+    $("nuk").textContent = `No sets found for ${names.join(" or ")} in this bracket` +
+      (d.missing.length ? ` (not entered: ${d.missing.join(", ")})` : "");
+    return;
+  }
+  sel.innerHTML = `<option value="">Not from this bracket</option>` + d.sets.map((x, i) =>
+    `<option value="${i}">${esc(x.players.join(" vs "))} &middot; ${esc(x.round)}${x.score ? " &middot; " + esc(x.score) : ""}</option>`).join("");
+  row.style.display = "";
+  const best = d.sets[0].both ? 0 : -1;             // a set between both players: pick it for you
+  sel.value = best >= 0 ? "0" : "";
+  if (best >= 0 && $("label").dataset.auto) useBracketSet(d.sets[0]);
+  $("nuk").textContent = best >= 0 ? "Matched to the bracket" : "Pick the set from the bracket";
+}
+function bracketLabel(x) { return `${x.players.join(" vs ")}${x.round ? ` (${x.round})` : ""}`; }
+function useBracketSet(x) {
+  $("label").value = bracketLabel(x);
+  $("label").dataset.auto = "";                     // set on purpose now: names typed later don't replace it
+  $("label").dataset.bracket = "1";
+}
+$("bset").addEventListener("change", () => {
+  const x = bracketSets[+$("bset").value];
+  if ($("bset").value !== "" && x) useBracketSet(x);
+  else if ($("label").dataset.bracket) { $("label").value = autoLabel(); $("label").dataset.auto = "1"; $("label").dataset.bracket = ""; }
+});
+$("label").addEventListener("input", () => { $("label").dataset.auto = $("label").value.trim() ? "" : "1"; $("label").dataset.bracket = ""; });
+$("nu").addEventListener("change", async () => {   // a start.gg link: fill the event name now, not at Save
+  const url = $("nu").value.trim();
+  $("nuk").textContent = "";
+  if (!/^https?:\/\//.test(url)) return;
+  $("nuk").textContent = "Looking up";
+  try {
+    const r = await fetch("/api/lookup-link", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url }) });
+    const d = await r.json();
+    if ($("nu").value.trim() !== url) return;        // changed again while looking up
+    if (!r.ok) { $("nuk").textContent = d.detail || "Lookup failed"; return; }
+    if (d.looked_up) {
+      $("event").value = d.event;
+      if (!$("date").value && d.date) $("date").value = d.date;   // the games' own date is more exact
+      $("nuk").textContent = d.source === "parrygg" ? "Filled from parry.gg" : "Filled from start.gg";
+      loadBracket();
+    } else {
+      $("nuk").textContent = d.source === "parrygg" ? "parry.gg link: add a parry.gg API key in Settings to fill it in" : "";
+      $("bsetRow").style.display = "none";
+    }
+  } catch (err) { $("nuk").textContent = "Lookup failed: " + err.message; }
+});
+
 $("ssave").onclick = async () => {
   try {
     const ids = JSON.parse($("sd").dataset.ids);
     const mode = document.querySelector("input[name=mode]:checked").value;
-    if (mode === "new" && !$("label").value.trim()) return alert("Add a label");
+    if (mode === "new" && !$("label").value.trim()) $("label").value = autoLabel();
+    if (mode === "new" && !$("label").value.trim()) return alert("Add a label or the players' names");
 
     const assignments = [];
     for (const input of document.querySelectorAll("#sides input[data-i]")) {
@@ -2324,6 +2451,7 @@ $("ssave").onclick = async () => {
         played_on: ev.date, game_ids: ids, assignments,
       });
       if (ev.url) await api("/api/sets/" + made.id, { event_url: ev.url, source: ev.source }, "PATCH");
+      lastSetEvent = { event: ev.event, url: ev.url, date: $("date").value };
     } else {
       await api(`/api/sets/${$("oset").value}/games`, { game_ids: ids, assignments });
     }
@@ -2363,10 +2491,10 @@ $("elook").onclick = async () => {
     if (d.looked_up) {
       $("ee").value = d.event;
       if (d.date) $("edt").value = d.date;
-      $("elk").textContent = "Filled from start.gg";
+      $("elk").textContent = d.source === "parrygg" ? "Filled from parry.gg" : "Filled from start.gg";
     } else {
       $("elk").textContent = d.source === "parrygg"
-        ? "parry.gg link: add the event and date yourself"
+        ? "parry.gg link: add a parry.gg API key in Settings to fill it in"
         : "Saved as is";
     }
   } catch (err) {
@@ -2472,7 +2600,32 @@ async function apiSend(url, method, body) {
   if (!r.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Something went wrong");
   return d;
 }
+async function drawDeletedSets() {
+  const rows = await get("/api/deleted-sets");
+  $("setDeleted").innerHTML = rows.length ? rows.map(d => `
+    <div class="set-row">
+      <div class="set-label"><span class="t">${esc(d.label)}</span>
+        <p>${[d.event, plural(d.games, "game"), "deleted " + d.deleted_at.slice(0, 10)].filter(Boolean).map(esc).join(" &middot; ")}</p></div>
+      <div class="set-control"><button data-undel="${d.id}">Restore</button>
+        <span class="set-status muted">Kept until ${esc(d.expires)}</span></div>
+    </div>`).join("")
+    : `<div class="set-row"><div class="set-label"><p>Deleted sets wait here for 30 days. Their games are never deleted with them.</p></div></div>`;
+}
+$("setDeleted").addEventListener("click", async e => {
+  const id = e.target.dataset.undel;
+  if (!id) return;
+  e.target.disabled = true;
+  try {
+    const r = await send(`/api/deleted-sets/${id}/restore`, "POST");
+    notify(`Restored ${r.label} (${plural(r.games, "game")})` +
+      (r.missing ? `; ${plural(r.missing, "game")} had been deleted or put in another set` : ""));
+  } catch (err) { alert(err.message); }
+  drawDeletedSets();
+  refreshPending();
+});
+
 async function showSettings() {
+  drawDeletedSets();
   const [s, players] = await Promise.all([get("/api/settings"), get("/api/players")]);
   S = s;
   document.querySelectorAll("#settingsPage [data-desktop]").forEach(el => el.hidden = !s.desktop);
@@ -2497,6 +2650,13 @@ async function showSettings() {
   $("setTokenRemove").hidden = !(tg.editable && tg.source === "app");
   setStatus("setTokenStatus", tg.source === "env" ? `Set in .env (ends ${tg.hint})` + ""
     : tg.set ? "Connected" : tg.editable ? "" : "Not set (STARTGG_TOKEN in .env)", tg.set ? "ok" : "");
+  const pg = s.parrygg;
+  $("setPg").value = "";
+  $("setPg").placeholder = pg.set ? `Saved (ends ${pg.hint})` : "Paste your API key";
+  for (const id of ["setPg", "setPgSave"]) $(id).hidden = !pg.editable;
+  $("setPgRemove").hidden = !(pg.editable && pg.source === "app");
+  setStatus("setPgStatus", pg.source === "env" ? `Set in .env (ends ${pg.hint})`
+    : pg.set ? "Connected" : pg.editable ? "" : "Not set (PARRYGG_TOKEN in .env)", pg.set ? "ok" : "");
   $("setVersion").textContent = `${s.version} · ${s.desktop ? "Desktop app" : "Docker server"}`;
   if (s.desktop) {
     await loadDesktop();
@@ -2546,6 +2706,19 @@ $("setScan").onclick = async () => {
     }
     refreshPending();
   } catch (e) { setStatus("setScanStatus", e.message, "err"); }
+};
+$("setPgSave").onclick = async () => {
+  const token = $("setPg").value.trim();
+  if (!token) return setStatus("setPgStatus", "Paste a key", "err");
+  $("setPgSave").disabled = true;
+  setStatus("setPgStatus", "Checking with parry.gg…");
+  try { await apiSend("/api/settings/parrygg", "PUT", { token }); await showSettings(); setStatus("setPgStatus", "Saved and working", "ok"); }
+  catch (e) { setStatus("setPgStatus", e.message, "err"); }
+  finally { $("setPgSave").disabled = false; }
+};
+$("setPgRemove").onclick = async () => {
+  try { await apiSend("/api/settings/parrygg", "PUT", { token: null }); await showSettings(); }
+  catch (e) { setStatus("setPgStatus", e.message, "err"); }
 };
 $("setTokenSave").onclick = async () => {
   const token = $("setToken").value.trim();
@@ -2751,6 +2924,14 @@ function fillSearchPanel(params) {
   const toUi = Object.fromEntries(Object.entries(DB_NAMES).map(([ui, db]) => [db, ui]));
   $("schars").querySelectorAll("input").forEach(i => i.checked = chars.includes(DB_NAMES[i.value] || i.value) || chars.includes(toUi[i.value]));
   updateSearchSummary();
+  $("scolors").innerHTML = "";
+  renderColorPicker("schars", "scolors");
+  let colors = {};
+  try { colors = JSON.parse(p.get("costumes") || "{}"); } catch {}
+  $("scolors").querySelectorAll("input").forEach(i => {
+    const [ui, n] = i.value.split("|");
+    i.checked = (DB_NAMES[ui] || ui).split(",").some(name => (colors[name] || []).includes(+n));
+  });
   const mode = p.has("code") ? "code" : "tag";
   $("sidmode").value = mode;
   $("player").placeholder = mode === "code" ? "Code (KBK#123)" : "Tag";
@@ -2892,10 +3073,16 @@ $("setUpdate").onclick = () => checkUpdate(true);
 $("bShare").onclick = async () => {
   const title = prompt("Name for this shared link", "Shared replays");
   if (title === null) return;
-  const d = await api("/api/shares", { title, items: picked(), days: 30 });
-  if (!d.url) return alert("Could not create the link");
+  const btn = $("bShare");
+  btn.disabled = true;
+  btn.textContent = "Uploading…";                   // with a share server, the zip goes up now
+  let d;
+  try { d = await apiSend("/api/shares", "POST", { title, items: picked(), days: 30 }); }
+  catch (err) { return alert("Could not create the link: " + err.message); }
+  finally { btn.disabled = false; btn.textContent = "Share link"; }
   await navigator.clipboard.writeText(d.url).catch(() => {});
-  prompt("Link copied (valid 30 days)", d.url);
+  prompt(d.public ? "Link copied: anyone can download the zip for 30 days"
+    : "Link copied (valid 30 days). It only opens on this computer: no share server is set up", d.url);
 };
 
 
@@ -3530,7 +3717,7 @@ function exBody() {
   const num = id => $(id).value === "" ? null : +$(id).value;
   const any = $("exPersp").value === "any";
   return {
-    perspective: $("exPersp").value, group_by: $("exGroup").value, sort: $("exSort").value, page: view.page || 1,
+    perspective: $("exPersp").value, group_by: $("exGroup").value, sort: $("exSort").value, page: view.page || 1, per_page: pageSize(),
     filters: {
       opponent: $("exOpp").value || null, my_char: any ? null : $("exMine").value || null, their_char: $("exTheirs").value || null,
       stage: $("exStage").value || null, event: $("exEvent").value || null, result: any ? null : $("exResult").value || null,

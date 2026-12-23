@@ -26,6 +26,11 @@ jobs:
           python-version: "3.12"
       - name: Install
         run: pip install -r desktop/requirements.txt
+      - name: Share server (from the SHARE_URL and SHARE_KEY secrets, when set)
+        env:
+          SHARE_URL: ${{ secrets.SHARE_URL }}
+          SHARE_KEY: ${{ secrets.SHARE_KEY }}
+        run: python -c "import json, os; u, k = os.environ['SHARE_URL'], os.environ['SHARE_KEY']; u and k and open('backend/share_config.json', 'w').write(json.dumps({'url': u, 'key': k}))"
       - name: Build
         working-directory: desktop
         run: pyinstaller --noconfirm SlippiReplayHub.spec

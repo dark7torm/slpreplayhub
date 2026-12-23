@@ -28,3 +28,9 @@ ARCHITECTURE.md
 # Desktop app builds
 desktop/dist/
 desktop/build/
+# share server address and key, written by the release build from its secrets
+backend/share_config.json
+# Wrangler's local state and dev secrets
+share-worker/.wrangler/
+share-worker/.dev.vars
+share-worker/node_modules/

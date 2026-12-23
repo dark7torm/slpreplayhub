@@ -21,6 +21,9 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://slp:slp@db:5432/slp
       STARTGG_TOKEN: ${STARTGG_TOKEN:-}
+      PARRYGG_TOKEN: ${PARRYGG_TOKEN:-}
+      SLP_SHARE_URL: ${SLP_SHARE_URL:-}
+      SLP_SHARE_KEY: ${SLP_SHARE_KEY:-}
     ports:
       - "8000:8000"
     volumes:

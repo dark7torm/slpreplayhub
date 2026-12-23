@@ -8,10 +8,10 @@ from fastapi import FastAPI, UploadFile, File, Depends, HTTPException, Response,
 from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from sqlalchemy import select, func, delete, update, case
+from sqlalchemy import select, func, delete, update, case, or_
 from sqlalchemy.orm import aliased, selectinload
 from starlette.background import BackgroundTask
-from db import Session, Game, GamePlayer, GameSet, Player, Share, ShareItem, VideoMark
+from db import Session, Game, GamePlayer, GameSet, Player, Share, ShareItem, VideoMark, Video, VideoSet, DeletedSet
 from setup_db import prepare_database
 import autoimport
 import desktop_api
@@ -30,6 +30,10 @@ TRASH_DAYS = 30
 
 
 def empty_trash():
+    with Session() as db:                     # deleted sets are kept for as long as deleted replays
+        db.execute(delete(DeletedSet).where(
+            DeletedSet.deleted_at < datetime.now(timezone.utc) - timedelta(days=TRASH_DAYS)))
+        db.commit()
     if not TRASH_DIR.is_dir():
         return
     cutoff = time.time() - TRASH_DAYS * 86400
@@ -150,10 +154,11 @@ def upload(file: UploadFile = File(...), skip_empty: bool = Form(False), db=Depe
 
 def game_filter_query(player=None, event=None, char=None, vs_char=None, player_id=None,
                       opponent_id=None, stage=None, set_id=None, unsorted=False,
-                      needs_players=False, tag=None, code=None):
+                      needs_players=False, tag=None, code=None, costumes=None):
     """Builds the filtered select(Game) used by both search and zip downloads.
 
     `tag` matches the in-game tag OR the player name you assigned when adding games to a set.
+    `costumes` ({"jigglypuff": {4}}) narrows a character in `char` to those colors; one not in it is any color.
     """
     q = select(Game)
     me, opp = aliased(GamePlayer), aliased(GamePlayer)
@@ -174,7 +179,9 @@ def game_filter_query(player=None, event=None, char=None, vs_char=None, player_i
         if code:
             q = q.where(me.connect_code.ilike(f"%{code}%"))
         if chars:
-            q = q.where(func.lower(me.character).in_(chars))
+            costumes = costumes or {}
+            q = q.where(or_(*[(func.lower(me.character) == c) & me.costume.in_(costumes[c]) if costumes.get(c)
+                              else func.lower(me.character) == c for c in chars]))
         if player_id:
             q = q.where(me.player_id == player_id)
 
@@ -215,12 +222,17 @@ def search_games(
     per_page: int = 200,
     tag: str | None = None,
     code: str | None = None,
+    costumes: str | None = None,       # JSON {"Jigglypuff": [4]}: costume indexes for characters in `char`
     db=Depends(get_db),
 ):
+    try:
+        colors = {k.strip().lower(): {int(i) for i in v} for k, v in json.loads(costumes or "{}").items() if v}
+    except (ValueError, TypeError, AttributeError):
+        raise HTTPException(400, "costumes must be JSON like {\"Falco\": [0, 1]}")
     q = game_filter_query(player=player, event=event, char=char, vs_char=vs_char,
                           player_id=player_id, opponent_id=opponent_id, stage=stage,
                           set_id=set_id, unsorted=unsorted, needs_players=needs_players,
-                          tag=tag, code=code)
+                          tag=tag, code=code, costumes=colors)
     page = max(page, 1)
     per_page = min(max(per_page, 1), 200)
 
@@ -427,15 +439,66 @@ def remove_games(db, query):
 
 @app.delete("/api/sets/{set_id}")
 def delete_set(set_id: int, db=Depends(get_db)):
-    """Deletes the set only. Its games are kept and go back to 'no set yet'."""
+    """Deletes the set only. Its games are kept and go back to 'no set yet'.
+    It waits under Recently deleted for 30 days, with what it needs to be put back."""
     gs = db.get(GameSet, set_id)
     if not gs:
         raise HTTPException(404, "no such set")
+    db.add(DeletedSet(set_id=gs.id, label=gs.label, data=json.dumps({
+        "label": gs.label, "event": gs.event, "event_url": gs.event_url, "source": gs.source, "notes": gs.notes,
+        "played_on": gs.played_on.isoformat() if gs.played_on else None,
+        "game_ids": [g.id for g in gs.games],
+        "video_ids": list(db.scalars(select(VideoSet.video_id).where(VideoSet.set_id == gs.id))),
+        "mark_ids": list(db.scalars(select(VideoMark.id).where(VideoMark.set_id == gs.id))),
+    })))
     for g in gs.games:
         g.set_id = None
     db.delete(gs)
     db.commit()
     return {"ok": True}
+
+
+@app.get("/api/deleted-sets")
+def deleted_sets(db=Depends(get_db)):
+    rows = db.scalars(select(DeletedSet).order_by(DeletedSet.deleted_at.desc())).all()
+    out = []
+    for d in rows:
+        data = json.loads(d.data)
+        out.append({"id": d.id, "label": d.label, "event": data.get("event"), "games": len(data.get("game_ids", [])),
+                    "deleted_at": d.deleted_at.isoformat(),
+                    "expires": (d.deleted_at + timedelta(days=TRASH_DAYS)).date().isoformat()})
+    return out
+
+
+@app.post("/api/deleted-sets/{did}/restore")
+def restore_set(did: int, db=Depends(get_db)):
+    """Puts a deleted set back with its old id (so share links and video links work again) and its games,
+    except games deleted since or saved into another set meanwhile."""
+    d = db.get(DeletedSet, did)
+    if not d:
+        raise HTTPException(404, "already restored or gone")
+    data = json.loads(d.data)
+    gs = GameSet(label=data["label"], event=data.get("event"), event_url=data.get("event_url"),
+                 source=data.get("source"), notes=data.get("notes"),
+                 played_on=datetime.fromisoformat(data["played_on"]) if data.get("played_on") else None)
+    if not db.get(GameSet, d.set_id):
+        gs.id = d.set_id
+    db.add(gs)
+    db.flush()
+    ids = data.get("game_ids", [])
+    back = db.scalars(select(Game).where(Game.id.in_(ids), Game.set_id.is_(None))).all() if ids else []
+    for g in back:
+        g.set_id = gs.id
+    for vid in data.get("video_ids", []):
+        if db.get(Video, vid) and not db.get(VideoSet, (vid, gs.id)):
+            db.add(VideoSet(video_id=vid, set_id=gs.id))
+    for mid in data.get("mark_ids", []):
+        m = db.get(VideoMark, mid)
+        if m and m.set_id is None:
+            m.set_id = gs.id
+    db.delete(d)
+    db.commit()
+    return {"id": gs.id, "label": gs.label, "games": len(back), "missing": len(ids) - len(back)}
 
 class SetPatch(BaseModel):
     label: str | None = None
@@ -508,7 +571,11 @@ def lookup_link(body: LinkIn):
     if not re.match(r"https?://", url):
         raise HTTPException(400, "paste a full https:// link")
     if "parry.gg" in url:
-        out["source"] = "parrygg"          # link is saved; name and date are typed manually for now
+        out["source"] = "parrygg"
+        import parrygg_api
+        if not parrygg_api.parrygg_token():
+            return out                     # no key: the link is saved, the name and date are typed by hand
+        out.update(parrygg_api.lookup(url), looked_up=True)
         return out
     m = re.search(r"start\.gg/(tournament/[^/?#]+)(?:/event/([^/?#]+))?", url)
     if not m:
@@ -537,6 +604,98 @@ def lookup_link(body: LinkIn):
         out["date"] = iso_date(d["startAt"])
     out["looked_up"] = True
     return out
+BRACKET_CACHE: dict = {}                       # (event slug, names) -> (time, answer): start.gg allows ~80 calls a minute
+
+
+def startgg_event_slug(url: str):
+    """The "tournament/x/event/y" slug of a start.gg link. A link to the whole tournament picks its
+    singles event (or its only one). Answers (slug, event name) or raises a 400 the page can show."""
+    m = re.search(r"start\.gg/(tournament/[^/?#]+)(?:/event/([^/?#]+))?", url or "")
+    if not m:
+        raise HTTPException(400, "not a start.gg link")
+    if not startgg_token():
+        raise HTTPException(400, "No start.gg token set")
+    if m.group(2):
+        slug = f"{m.group(1)}/event/{m.group(2)}"
+        ev = startgg_query("query($s:String){event(slug:$s){name tournament{name}}}", {"s": slug})["event"]
+        if not ev:
+            raise HTTPException(404, "start.gg couldn't find that event")
+        return slug, f'{ev["tournament"]["name"]} - {ev["name"]}'
+    t = startgg_query("query($s:String){tournament(slug:$s){name events{slug name videogame{id}}}}",
+                      {"s": m.group(1)})["tournament"]
+    if not t:
+        raise HTTPException(404, "start.gg couldn't find that tournament")
+    events = [e for e in t.get("events") or [] if str((e.get("videogame") or {}).get("id")) == "1"]   # 1 = Melee
+    singles = [e for e in events if "singles" in e["name"].lower()] if len(events) > 1 else events
+    if not events:
+        raise HTTPException(404, "this tournament has no Melee event")
+    if len(singles) != 1:
+        raise HTTPException(400, "this tournament has several events: paste the link to the event itself")
+    return singles[0]["slug"], f'{t["name"]} - {singles[0]["name"]}'
+
+
+def entrant_tag(e):
+    parts = (e or {}).get("participants") or []
+    return parts[0]["gamerTag"] if len(parts) == 1 and parts[0].get("gamerTag") else (e or {}).get("name") or "?"
+
+
+@app.get("/api/bracket/sets")
+def bracket_sets(url: str, names: str = ""):
+    """The sets in a start.gg or parry.gg event played by any of `names` (the players in the set dialog),
+    best matches first: a set between two of them before a set with only one. Each has a round and score."""
+    wanted = [n.strip() for n in names.split(",") if n.strip()][:4]
+    if "parry.gg" in url:
+        import parrygg_api
+        key = (url.strip().lower(), tuple(sorted(n.lower() for n in wanted)))
+        hit = BRACKET_CACHE.get(key)
+        if hit and time.time() - hit[0] < 600:
+            return hit[1]
+        out = parrygg_api.bracket_sets(url, wanted)
+        BRACKET_CACHE[key] = (time.time(), out)
+        return out
+    slug, event_name = startgg_event_slug(url)
+    key = (slug, tuple(sorted(n.lower() for n in wanted)))
+    hit = BRACKET_CACHE.get(key)
+    if hit and time.time() - hit[0] < 600:
+        return hit[1]
+
+    found, missing = {}, []                                 # entrant id -> the name it was found by
+    for name in wanted:
+        nodes = startgg_query(
+            "query($s:String,$n:String){event(slug:$s){entrants(query:{perPage:8,filter:{name:$n}})"
+            "{nodes{id name participants{gamerTag}}}}}", {"s": slug, "n": name})["event"]["entrants"]["nodes"] or []
+        exact = [e for e in nodes if entrant_tag(e).lower() == name.lower()]
+        for e in exact or nodes[:3]:
+            found.setdefault(str(e["id"]), name)
+        if not nodes:
+            missing.append(name)
+
+    sets = []
+    if found:
+        data = startgg_query(
+            "query($s:String,$ids:[ID]){event(slug:$s){sets(page:1,perPage:60,sortType:RECENT,filters:{entrantIds:$ids})"
+            "{nodes{id fullRoundText completedAt phaseGroup{phase{name}}"
+            " slots{standing{stats{score{value}}} entrant{id name participants{gamerTag}}}}}}}",
+            {"s": slug, "ids": list(found)})["event"]["sets"]["nodes"] or []
+        for st in data:
+            slots = [sl for sl in st["slots"] if sl.get("entrant")]
+            if len(slots) != 2:
+                continue                                    # a bye, or a set still waiting for a player
+            scores = [((sl.get("standing") or {}).get("stats") or {}).get("score", {}).get("value") for sl in slots]
+            matched = sum(str(sl["entrant"]["id"]) in found for sl in slots)
+            sets.append({
+                "id": st["id"], "round": st["fullRoundText"] or "",
+                "phase": ((st.get("phaseGroup") or {}).get("phase") or {}).get("name") or "",
+                "players": [entrant_tag(sl["entrant"]) for sl in slots],
+                "score": "-".join(str(int(x)) for x in scores) if all(isinstance(x, (int, float)) and x >= 0 for x in scores) else "",
+                "both": matched == 2, "completed_at": iso_date(st.get("completedAt")),
+            })
+        sets.sort(key=lambda x: not x["both"])           # stable: start.gg's newest-first order otherwise
+    out = {"event": event_name, "sets": sets, "missing": missing}
+    BRACKET_CACHE[key] = (time.time(), out)
+    return out
+
+
 # ---------------------------------------------------------------- downloads
 
 def safe(name: str) -> str:
@@ -567,7 +726,8 @@ def add_game(zf, g, folder_path, used, stats):
     stats["count"] += 1
 
 
-def zip_response(name: str, build):
+def zip_file(build):
+    """Builds a zip in a temp file and answers its path; the caller deletes it."""
     tmp = tempfile.NamedTemporaryFile(suffix=".zip", delete=False)
     tmp.close()
     stats = {"count": 0, "missing": []}
@@ -579,8 +739,13 @@ def zip_response(name: str, build):
     if stats["count"] == 0:
         os.unlink(tmp.name)
         raise HTTPException(404, "nothing to download")
-    return FileResponse(tmp.name, media_type="application/zip", filename=f"{safe(name)}.zip",
-                        background=BackgroundTask(os.unlink, tmp.name))
+    return tmp.name
+
+
+def zip_response(name: str, build):
+    path = zip_file(build)
+    return FileResponse(path, media_type="application/zip", filename=f"{safe(name)}.zip",
+                        background=BackgroundTask(os.unlink, path))
 
 
 @app.get("/api/games/{game_id}/download")
@@ -647,8 +812,58 @@ class ShareIn(BaseModel):
     days: int | None = 30
 
 
+SHARE_PART = 50 * 1024 * 1024                 # the share server takes uploads in parts of this size
+
+
+def share_server():
+    """(address, upload key) of the share server (share-worker/), or None: then links point at this computer.
+    From SLP_SHARE_URL / SLP_SHARE_KEY, else share_config.json, which the release build writes from its secrets."""
+    url, key = os.environ.get("SLP_SHARE_URL"), os.environ.get("SLP_SHARE_KEY")
+    if not (url and key):
+        try:
+            cfg = json.loads((Path(__file__).resolve().parent / "share_config.json").read_text())
+            url, key = cfg.get("url"), cfg.get("key")
+        except (OSError, ValueError):
+            return None
+    return (url.rstrip("/"), key) if url and key else None
+
+
+def upload_share(path, title, days):
+    """Uploads a zip to the share server in parts. Answers (id, public url, delete token)."""
+    base, key = share_server()
+    h = {"x-share-key": key}
+    try:
+        with httpx.Client(timeout=httpx.Timeout(30, write=600, read=120)) as c:
+            r = c.post(f"{base}/uploads", params={"name": safe(title), "days": days or 30}, headers=h)
+            r.raise_for_status()
+            up = r.json()
+            parts = []
+            with open(path, "rb") as f:
+                for n, chunk in enumerate(iter(lambda: f.read(SHARE_PART), b""), start=1):
+                    r = c.put(f"{base}/uploads/{up['id']}/{up['uploadId']}/{n}", content=chunk, headers=h)
+                    r.raise_for_status()
+                    parts.append(r.json())
+            r = c.post(f"{base}/uploads/{up['id']}/{up['uploadId']}/complete", json={"parts": parts}, headers=h)
+            r.raise_for_status()
+            return up["id"], r.json()["url"], up["deleteToken"]
+    except httpx.HTTPStatusError as e:
+        try:
+            why = e.response.json().get("error")
+        except ValueError:
+            why = None
+        raise HTTPException(502, f"The share server said no: {why or e.response.status_code}")
+    except httpx.HTTPError:
+        raise HTTPException(502, "Couldn't reach the share server: check your internet connection")
+
+
+def share_url(request, sh):
+    return sh.remote_url or f"{request.base_url}s/{sh.token}"
+
+
 @app.post("/api/shares")
 def create_share(body: ShareIn, request: Request, db=Depends(get_db)):
+    """With a share server, the zip is uploaded there and the link works for anyone, even with this
+    computer off; it holds the replays as they were now. Without one, the link points at this server."""
     sh = Share(
         token=secrets.token_urlsafe(16),
         title=body.title.strip() or "Shared replays",
@@ -658,19 +873,34 @@ def create_share(body: ShareIn, request: Request, db=Depends(get_db)):
     db.flush()
     for kind, item_id in {(i.kind, i.id) for i in body.items if i.kind in ("game", "set")}:
         db.add(ShareItem(share_id=sh.id, kind=kind, item_id=item_id))
+    if share_server():
+        path = zip_file(share_build(*share_contents(db, sh)))
+        try:
+            sh.remote_id, sh.remote_url, sh.delete_token = upload_share(path, sh.title, body.days)
+        finally:
+            os.unlink(path)
+        sh.expires_at = datetime.now(timezone.utc) + timedelta(days=min(body.days or 30, 30))   # the server's cap
     db.commit()
-    return {"id": sh.id, "url": f"{request.base_url}s/{sh.token}"}
+    return {"id": sh.id, "url": share_url(request, sh), "public": bool(sh.remote_url),
+            "expires_at": sh.expires_at}
 
 
 @app.get("/api/shares")
 def list_shares(request: Request, db=Depends(get_db)):
-    return [{"id": s.id, "title": s.title, "url": f"{request.base_url}s/{s.token}",
+    return [{"id": s.id, "title": s.title, "url": share_url(request, s), "public": bool(s.remote_url),
              "created_at": s.created_at, "expires_at": s.expires_at}
             for s in db.scalars(select(Share).order_by(Share.id.desc()))]
 
 
 @app.delete("/api/shares/{sid}")
 def delete_share(sid: int, db=Depends(get_db)):
+    sh = db.get(Share, sid)
+    if sh and sh.remote_id and share_server():              # take the zip off the share server too
+        try:
+            httpx.delete(f"{share_server()[0]}/{sh.remote_id}", headers={"x-delete-token": sh.delete_token or ""},
+                         timeout=15).raise_for_status()
+        except httpx.HTTPError:
+            raise HTTPException(502, "Couldn't reach the share server to take the link down; try again")
     db.execute(delete(ShareItem).where(ShareItem.share_id == sid))
     db.execute(delete(Share).where(Share.id == sid))
     db.commit()
@@ -699,10 +929,8 @@ def share_page(token: str, db=Depends(get_db)):
     live_share(db, token)                      # still 404s if expired or revoked
     return RedirectResponse(f"/s/{token}/zip", status_code=302)
 
-@app.get("/s/{token}/zip")
-def share_zip(token: str, db=Depends(get_db)):
-    sh = live_share(db, token)
-    sets, games = share_contents(db, sh)
+def share_build(sets, games):
+    """What goes in a share's zip: each set in its own folder, loose games at the top."""
     in_sets = {g.id for s in sets for g in s.games}
 
     def build(zf, used, stats):
@@ -712,7 +940,13 @@ def share_zip(token: str, db=Depends(get_db)):
         for g in games:
             if g.id not in in_sets:
                 add_game(zf, g, "", used, stats)
-    return zip_response(sh.title, build)
+    return build
+
+
+@app.get("/s/{token}/zip")
+def share_zip(token: str, db=Depends(get_db)):
+    sh = live_share(db, token)
+    return zip_response(sh.title, share_build(*share_contents(db, sh)))
 
 
 @app.get("/s/{token}/game/{game_id}")
@@ -1068,7 +1302,7 @@ def pipeline_groups(db):
 @app.get("/api/pipeline")
 def pipeline(page: int = 1, per_page: int = 20, db=Depends(get_db)):
     page = max(page, 1)
-    per_page = min(max(per_page, 1), 100)
+    per_page = min(max(per_page, 1), 200)
     games, groups = pipeline_groups(db)
     out = []
     for grp in groups[(page - 1) * per_page: page * per_page]:
@@ -1219,9 +1453,9 @@ class ExploreIn(BaseModel):
     group_by: str = "none"
     sort: str = "recent"               # recent | games | winrate | name
     page: int = 1
+    per_page: int = 50
 
 
-PAGE = 50
 EXPLORE_GROUPS = {"none", "opponent", "their_char", "my_char", "matchup", "stage", "event", "month", "set"}
 
 
@@ -1310,9 +1544,9 @@ def explore(body: ExploreIn, db=Depends(get_db)):
     if body.group_by == "none":
         rows.sort(key=lambda r: (r[3] is not None, r[3] or datetime.min.replace(tzinfo=timezone.utc), r[0].id),
                   reverse=body.sort != "oldest")
-        page = max(body.page, 1)
-        chunk = rows[(page - 1) * PAGE: page * PAGE]
-        return {"mode": "games", "total": len(rows), "page": page, "per_page": PAGE,
+        page, per_page = max(body.page, 1), min(max(body.per_page, 1), 200)
+        chunk = rows[(page - 1) * per_page: page * per_page]
+        return {"mode": "games", "total": len(rows), "page": page, "per_page": per_page,
                 "games": [game_out(g) for g, *_ in chunk],
                 "summary": summarize([r for r in rows], persp)}
 

@@ -93,6 +93,10 @@ class Share(Base):
     title: Mapped[str] = mapped_column(String(200))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # set when the zip was uploaded to the share server (share-worker/): its public link and how to revoke it
+    remote_id: Mapped[str | None] = mapped_column(String(40))
+    remote_url: Mapped[str | None] = mapped_column(String(300))
+    delete_token: Mapped[str | None] = mapped_column(String(80))
 
 
 class ShareItem(Base):
@@ -142,3 +146,17 @@ class VideoMark(Base):
     label: Mapped[str | None] = mapped_column(String(200))         # "Game 2", "edgeguards on Fox"
     set_id: Mapped[int | None] = mapped_column(ForeignKey("sets.id", ondelete="SET NULL"))
     game_id: Mapped[int | None] = mapped_column(ForeignKey("games.id", ondelete="SET NULL"))
+
+
+# ---------------------------------------------------------------- recently deleted
+# A deleted set, kept for 30 days so it can be put back: what it was called, its games and the videos
+# linked to it (JSON in `data`). Its games were only taken out of the set, never deleted with it.
+
+class DeletedSet(Base):
+    __tablename__ = "deleted_sets"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    set_id: Mapped[int] = mapped_column(Integer)                   # the id it had, given back on restore
+    label: Mapped[str] = mapped_column(String(200))
+    data: Mapped[str] = mapped_column(Text)
+    deleted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))

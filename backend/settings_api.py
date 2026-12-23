@@ -47,6 +47,11 @@ def get_settings(db=Depends(get_db)):
                     "source": "env" if env_token else ("app" if token else None),
                     "editable": autoimport.DESKTOP and not env_token},
     }
+    from parrygg_api import parrygg_token
+    env_pg, pg = os.environ.get("PARRYGG_TOKEN"), parrygg_token()
+    out["parrygg"] = {"set": bool(pg), "hint": mask(pg) if pg else None,
+                      "source": "env" if env_pg else ("app" if pg else None),
+                      "editable": autoimport.DESKTOP and not env_pg}
     if autoimport.DESKTOP:
         out["data_dir"] = os.environ.get("SLP_DATA_DIR")
         out["data_dir_display"] = str(out["data_dir"]).replace(str(Path.home()), "~", 1)
@@ -98,6 +103,24 @@ def set_startgg(body: TokenIn, db=Depends(get_db)):
         autoimport.watcher.settings["startgg_token"] = token
     else:
         autoimport.watcher.settings.pop("startgg_token", None)
+    autoimport.watcher.save()
+    return get_settings(db)
+
+
+@router.put("/api/settings/parrygg")
+def set_parrygg(body: TokenIn, db=Depends(get_db)):
+    from parrygg_api import check_token
+    if not autoimport.DESKTOP:
+        raise HTTPException(400, "In the Docker setup the key is set in .env")
+    if os.environ.get("PARRYGG_TOKEN"):
+        raise HTTPException(400, "PARRYGG_TOKEN env variable is set")
+    token = (body.token or "").strip()
+    if token:                                                # check it before keeping it
+        if not check_token(token):
+            raise HTTPException(400, "parry.gg didn't accept that API key")
+        autoimport.watcher.settings["parrygg_token"] = token
+    else:
+        autoimport.watcher.settings.pop("parrygg_token", None)
     autoimport.watcher.save()
     return get_settings(db)
 

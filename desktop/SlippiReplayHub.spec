@@ -20,11 +20,14 @@ a = Analysis(
         (str(HERE / "assets"), "assets"),
         *collect_data_files("pgserver", include_py_files=False),   # the Postgres programs and libraries
         *collect_data_files("slippi"),
+        *([(str(BACKEND / "share_config.json"), ".")] if (BACKEND / "share_config.json").exists() else []),   # share server
+        *collect_data_files("grpc"),                         # its own root certificates (roots.pem)
     ],
     hiddenimports=[
         *backend_modules, "tray",
         *collect_submodules("uvicorn"),
         *collect_submodules("pgserver"),
+        *collect_submodules("parrygg"),                      # imported only when a parry.gg link is used
         "psycopg_binary",
     ],
     excludes=["tkinter"],

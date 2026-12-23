@@ -26,3 +26,7 @@ uvloop==0.23.0; sys_platform != "win32"
 watchfiles==1.3.0
 websockets==17.4
 httpx==0.28.1
+# parry.gg's API (gRPC)
+parrygg==0.1.6
+grpcio==1.86.1
+protobuf==7.37.1

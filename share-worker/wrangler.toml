@@ -1,0 +1,8 @@
+# Deploy with:  cd share-worker && npx wrangler deploy      (see README.md for the one-time setup)
+name = "slp-share"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "slp-share"
