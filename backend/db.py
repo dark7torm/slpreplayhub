@@ -9,9 +9,11 @@ DATABASE_URL = os.environ.get(
 )
 
 # every connection reads and writes times in UTC, whatever the server's own time zone is
-# (the Docker database is UTC already; the desktop app's built-in one follows the computer's clock)
+# (the Docker database is UTC already; the desktop app's built-in one follows the computer's clock).
+# "GMT", not "UTC": it's the same time, but Postgres knows GMT without its timezone files, and the
+# Windows build of pgserver ships without them ("invalid value for parameter TimeZone: UTC").
 engine = create_engine(DATABASE_URL, echo=False,  # echo=True prints the SQL, great for learning
-                       connect_args={"options": "-c timezone=UTC"})
+                       connect_args={"options": "-c timezone=GMT"})
 Session = sessionmaker(engine, expire_on_commit=False)
 
 

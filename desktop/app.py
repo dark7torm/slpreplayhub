@@ -125,7 +125,7 @@ def start_server(port: int):
     server = uvicorn.Server(uvicorn.Config(main.app, host="127.0.0.1", port=port, log_level="warning"))
     t = threading.Thread(target=server.run, name="api", daemon=True)
     t.start()
-    deadline = time.monotonic() + 60
+    deadline = time.monotonic() + 90             # longer than setup_db's 60 s wait, so its error gets logged first
     while not server.started:
         if not t.is_alive() or time.monotonic() > deadline:
             raise RuntimeError("the server didn't start; see app.log")

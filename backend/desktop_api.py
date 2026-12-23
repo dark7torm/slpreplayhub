@@ -8,6 +8,7 @@
 """
 import json
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -27,7 +28,7 @@ import autoimport
 from db import Game, GamePlayer, Player, Session, engine
 
 router = APIRouter()
-APP_VERSION = "0.2.3"
+APP_VERSION = "0.2.3b"
 REPO = "dark7torm/slpreplayhub"
 APP_NAME = "Slippi Replay Hub"
 
@@ -229,10 +230,14 @@ _update = {"at": 0, "data": None}
 
 
 def version_tuple(v):
-    try:
-        return tuple(int(x) for x in v.lstrip("v").split("-")[0].split("."))
-    except ValueError:
-        return (0,)
+    """ "v0.2.3" -> (0, 0, 2, 0, 3, 0); a letter patch counts after it: "0.2.3b" -> (..., 3, 2)."""
+    out = []
+    for x in v.lstrip("v").split("-")[0].split("."):
+        m = re.fullmatch(r"(\d+)([a-z]?)", x)
+        if not m:
+            return (0,)
+        out += [int(m[1]), ord(m[2]) - 96 if m[2] else 0]
+    return tuple(out)
 
 
 def check_update(force=False):
