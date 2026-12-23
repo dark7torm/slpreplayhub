@@ -64,9 +64,6 @@ jobs:
             Slippi-Replay-Hub-mac.dmg
             Slippi-Replay-Hub-Setup.exe
           body: |
-            **Mac** (Apple silicon): download the .dmg, open it and drag Slippi Replay Hub onto Applications.
-            The first time, macOS blocks it because it isn't signed: try to open it once, then go to
-            System Settings > Privacy & Security and click Open Anyway.
+            **Mac** (Apple silicon): download the .dmg, open it and drag Slippi Replay Hub onto Applications
 
-            **Windows**: download and run Slippi-Replay-Hub-Setup.exe. If SmartScreen warns you,
-            click More info, then Run anyway.
+            **Windows**: download and run Slippi-Replay-Hub-Setup.exe

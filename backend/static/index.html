@@ -136,6 +136,19 @@
     .set-row { grid-template-columns: 1fr; gap: .6rem; }
     .set-control, .set-path, .set-status { justify-content: flex-start; text-align: left; }
   }
+  /* Data tab chart switches: two columns of compact rows */
+  .set-rows.cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .set-rows.cards .set-row { grid-template-columns: minmax(0, 1fr) auto; padding: .65rem 1rem; border-top: 1px solid var(--line); }
+  .set-rows.cards .set-row:nth-child(-n+2) { border-top: 0; }
+  .set-rows.cards .set-row:nth-child(odd) { border-right: 1px solid var(--line); }
+  @media (max-width: 640px) {
+    .set-rows.cards { grid-template-columns: 1fr; }
+    .set-rows.cards .set-row:nth-child(2) { border-top: 1px solid var(--line); }
+    .set-rows.cards .set-row:nth-child(odd) { border-right: 0; }
+    .set-rows.cards .set-row { grid-template-columns: minmax(0, 1fr) auto; }
+  }
+  #dataPage [hidden] { display: none !important; }
+  .vcard.solo { grid-column: 1 / -1; }
   /* on/off switch: a checkbox drawn as a track and knob */
   input.switch {
     -webkit-appearance: none; appearance: none; position: relative; flex: none;
@@ -253,6 +266,17 @@
   .vsub { font-size: .83rem; color: var(--muted); margin-bottom: .75rem; }
   .vhead .t { flex: 1; min-width: 0; }
   .vhead h3 { margin: 0; font-size: 1rem; }
+  /* the title folds a card down to its header */
+  .vfold { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: .4rem; border-radius: 6px; }
+  .vfold:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .vfold::before { content: ""; width: .45rem; height: .45rem; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted);
+    transform: translateY(-2px) rotate(45deg); transition: transform .15s; flex: none; }
+  .vfold:hover::before { border-color: var(--fg); }
+  .vcard.folded .vfold::before { transform: rotate(-45deg); }
+  .vcard.folded { align-self: start; padding-bottom: .85rem; }
+  .vcard.folded > :not(.vhead), .vcard.folded .vctl { display: none; }
+  .vcard.folded .vhead { margin-bottom: 0; }
+  @media (prefers-reduced-motion: reduce) { .vfold::before { transition: none; } }
   .vhead .s { font-size: .83rem; color: var(--muted); }
   .vctl { display: flex; gap: .35rem; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
   .vctl select, .vctl button, .vctl .dd-btn { font-size: .8rem; padding: .2rem .45rem; min-height: 1.8rem; }
@@ -503,7 +527,7 @@
   </details>
 
   <div id="zcolors" class="color-picker"></div>
-  <label><input type="checkbox" id="zall"> Import every set (for other players' replays)</label>
+  <label><input type="checkbox" id="zall"> Import every set</label>
   </div>
 </div>
 
@@ -590,32 +614,33 @@
     <h2 id="sgYou">You</h2>
     <div class="set-rows">
       <div class="set-row">
-        <div class="set-label"><label for="setMe">Your player</label>
-          <p>Stats are from this player's side</p></div>
+        <div class="set-label"><label for="setMe">Your player</label></div>
         <div class="set-control"><select id="setMe"></select>
           <span class="set-status" id="setMeStatus" aria-live="polite"></span></div>
       </div>
     </div>
   </section>
 
+  <section class="set-group" aria-labelledby="sgCards">
+    <h2 id="sgCards">Data tab</h2>
+    <div class="set-rows cards" id="setCards"></div>
+  </section>
+
   <section class="set-group" aria-labelledby="sgReplays" data-desktop>
     <h2 id="sgReplays">Replays</h2>
     <div class="set-rows">
       <div class="set-row">
-        <div class="set-label"><span class="t">Slippi replay folder</span>
-          <p>Includes subfolders</p></div>
+        <div class="set-label"><span class="t">Slippi replay folder</span></div>
         <div class="set-control"><span class="set-path" id="setFolder"></span>
           <button id="setFolderBtn">Choose folder…</button>
           <span class="set-status" id="setFolderStatus" aria-live="polite"></span></div>
       </div>
       <div class="set-row">
-        <div class="set-label"><label for="setAuto">Auto-import</label>
-          <p>New games go to To review</p></div>
+        <div class="set-label"><label for="setAuto">Auto-import</label></div>
         <div class="set-control"><input type="checkbox" class="switch" id="setAuto" role="switch"></div>
       </div>
       <div class="set-row">
-        <div class="set-label"><span class="t">Replays already in the folder</span>
-          <p>Imports anything not here yet</p></div>
+        <div class="set-label"><span class="t">Replays already in the folder</span></div>
         <div class="set-control"><button id="setScan">Import all</button>
           <span class="set-status" id="setScanStatus" aria-live="polite"></span></div>
       </div>
@@ -626,8 +651,7 @@
     <h2 id="sgPlayback">Watch in Dolphin</h2>
     <div class="set-rows">
       <div class="set-row">
-        <div class="set-label"><span class="t">Slippi Dolphin</span>
-          <p>The playback Dolphin from the Slippi Launcher</p></div>
+        <div class="set-label"><span class="t">Slippi Dolphin</span></div>
         <div class="set-control"><span class="set-path" id="setDolphin"></span>
           <button id="setDolphinBtn">Choose…</button><button id="setDolphinReset" class="ghost">Use the Launcher's</button></div>
       </div>
@@ -645,13 +669,11 @@
     <h2 id="sgApp">App</h2>
     <div class="set-rows">
       <div class="set-row">
-        <div class="set-label"><label for="setNotify">Notify on import</label>
-          <p>A notification with the result of each game</p></div>
+        <div class="set-label"><label for="setNotify">Notify on import</label></div>
         <div class="set-control"><input type="checkbox" class="switch" id="setNotify" role="switch"></div>
       </div>
       <div class="set-row">
-        <div class="set-label"><label for="setLogin">Open at login</label>
-          <p>Starts in the menu bar so auto-import is always on</p></div>
+        <div class="set-label"><label for="setLogin">Open at login</label></div>
         <div class="set-control"><input type="checkbox" class="switch" id="setLogin" role="switch">
           <span class="set-status" id="setLoginStatus" aria-live="polite"></span></div>
       </div>
@@ -663,7 +685,7 @@
     <div class="set-rows">
       <div class="set-row">
         <div class="set-label"><label for="setToken">API token</label>
-          <p>Fills in event names and dates · start.gg › Developer settings</p></div>
+          <p>start.gg › Developer settings</p></div>
         <div class="set-control" id="setTokenControl">
           <input type="password" id="setToken" autocomplete="off" spellcheck="false">
           <button id="setTokenSave" class="primary">Save</button>
@@ -677,20 +699,17 @@
     <h2 id="sgStorage">Storage</h2>
     <div class="set-rows">
       <div class="set-row">
-        <div class="set-label"><span class="t">Data folder</span>
-          <p>Database and replays</p></div>
+        <div class="set-label"><span class="t">Data folder</span></div>
         <div class="set-control"><span class="set-path" id="setData"></span>
           <button id="setDataBtn">Show in Finder</button></div>
       </div>
       <div class="set-row">
-        <div class="set-label"><span class="t">Backups</span>
-          <p>The database is copied here once a day · replays are kept 30 days after you delete them</p></div>
+        <div class="set-label"><span class="t">Backups</span></div>
         <div class="set-control"><button id="setBackupNow">Back up now</button>
           <span class="set-status" id="setBackupStatus" aria-live="polite"></span></div>
       </div>
       <div class="set-row">
-        <div class="set-label"><label for="setRestorePick">Restore</label>
-          <p>Replaces everything with a backup · what's here now is backed up first</p></div>
+        <div class="set-label"><label for="setRestorePick">Restore</label></div>
         <div class="set-control"><select id="setRestorePick"></select><button id="setRestore">Restore</button>
           <span class="set-status" id="setRestoreStatus" aria-live="polite"></span></div>
       </div>
@@ -730,6 +749,7 @@
       <button data-unit="games" class="on" role="radio" aria-checked="true">Games</button><button data-unit="sets" role="radio" aria-checked="false">Sets</button>
     </span>
     <button id="freset" class="ghost">Reset</button>
+    <button id="ffold" class="ghost">Collapse all</button>
   </div>
   <div id="dNote" class="dnote muted"></div>
 
@@ -750,8 +770,8 @@
     <section class="vcard" id="cChars"></section>
   </div>
 
+  <div id="predictor">
   <h2>Predictor</h2>
-  <div class="muted">Blank fields are ignored</div>
   <div class="dfilters">
     <select id="popp"></select>
     <select id="pmine"></select>
@@ -761,6 +781,7 @@
     <button id="pgo" class="primary">Predict</button>
   </div>
   <div id="prediction"></div>
+  </div>
 </div>
 <div id="h2hPage" style="display:none"></div>
 <div id="vtip" role="tooltip" hidden></div>
@@ -792,7 +813,6 @@
     <div class="row"><label>Set</label><select id="oset"></select></div>
   </div>
   <h4 style="margin:1rem 0 0">Players</h4>
-  <div class="muted">Pick the player for each side</div>
   <div id="sides"></div>
   <datalist id="pl"></datalist>
   <div class="row end"><button id="scancel">Cancel</button><button id="ssave" class="primary">Save</button></div>
@@ -1790,7 +1810,7 @@ async function render() {
       gr.games.forEach(g => { list.push(g); groupOf[g.id] = i; });
       heads[gr.games[0].id] = `<tr data-ghead="${i}"><td colspan="5"><b>${esc(gr.label)}</b>
         <span class="muted">${gr.games.length} game${gr.games.length === 1 ? "" : "s"} ${esc(gr.date || "")}</span>
-        <a class="link" data-rsave="${i}" style="margin-left:.6rem" title="Save with the players you've named before">save set</a>
+        <a class="link" data-rsave="${i}" style="margin-left:.6rem">save set</a>
         <a class="link" data-rmake="${i}" style="margin-left:.6rem">edit and save</a>
         <a class="link" data-rgrp="${i}" style="margin-left:.6rem">select</a>
         <a class="link" data-rdel="${i}" style="margin-left:.6rem">delete</a></td></tr>`;
@@ -2794,6 +2814,41 @@ $("setIsoBtn").onclick = async () => { const p = await pickPath(DESK?.dolphin?.i
 $("setDolphinReset").onclick = () => deskPut({ dolphin_path: "" }, "setPlayStatus");
 $("setIsoReset").onclick = () => deskPut({ iso_path: "" }, "setPlayStatus");
 $("setNotify").onchange = () => deskPut({ notify: $("setNotify").checked });
+
+// ---- which parts of the Data tab show (kept on this computer)
+const DATA_CARDS = [["kpis", "Summary"], ["cTrend", "Form over time"], ["cMonths", "Results by month"],
+  ["cMatchups", "Matchups"], ["cStages", "Stages"], ["cHeat", "Matchups on each stage"],
+  ["cMargins", "How close games were"], ["cLengths", "Game length"], ["cTech", "Your play"],
+  ["cKills", "Kill moves"], ["cRecent", "Recent sets"], ["cOpponents", "Opponents"],
+  ["cChars", "Characters you play"], ["predictor", "Predictor"]];
+function applyCards() {
+  const off = new Set(storeGet("hiddenCards", []));
+  for (const [id] of DATA_CARDS) $(id).hidden = off.has(id);
+  // a half-width card left without a partner takes the whole row instead of leaving a gap
+  let run = [];
+  const close = () => { if (run.length % 2) run[run.length - 1].classList.add("solo"); run = []; };
+  for (const c of $("dgrid").children) {
+    c.classList.remove("solo");
+    if (c.hidden) continue;
+    if (c.classList.contains("wide")) close(); else run.push(c);
+  }
+  close();
+  paintFoldAll();
+}
+$("setCards").innerHTML = DATA_CARDS.map(([id, name]) => `<div class="set-row">
+  <div class="set-label"><label for="card-${id}">${name}</label></div>
+  <div class="set-control"><input type="checkbox" class="switch" role="switch" id="card-${id}" data-card="${id}"></div></div>`).join("");
+const paintCards = () => { const off = new Set(storeGet("hiddenCards", [])); $("setCards").querySelectorAll("[data-card]").forEach(c => c.checked = !off.has(c.dataset.card)); };
+$("setCards").addEventListener("change", e => {
+  const id = e.target.dataset.card;
+  if (!id) return;
+  const off = new Set(storeGet("hiddenCards", []));
+  e.target.checked ? off.delete(id) : off.add(id);
+  storeSet("hiddenCards", [...off]);
+  applyCards();
+});
+paintCards();
+applyCards();
 $("setLogin").onchange = async () => {
   if (!await deskPut({ open_at_login: $("setLogin").checked }, "setLoginStatus")) $("setLogin").checked = !$("setLogin").checked;
 };
@@ -2924,8 +2979,8 @@ function drawData() {
   drawKpis(d, sets);
   drawTrend(d, sets);
   drawMonths(d, sets);
-  drawBarList("cMatchups", "Matchups", "Winrate vs each character", sets ? d.theirs.filter(r => r.set.sets) : d.theirs, sets, "matchups");
-  drawBarList("cStages", "Stages", "Winrate on each stage", sets ? d.stages.filter(r => r.set.sets) : d.stages, sets, "stages");
+  drawBarList("cMatchups", "Matchups", "", sets ? d.theirs.filter(r => r.set.sets) : d.theirs, sets, "matchups");
+  drawBarList("cStages", "Stages", "", sets ? d.stages.filter(r => r.set.sets) : d.stages, sets, "stages");
   drawHeat(d);
   drawMargins(d);
   drawLengths(d);
@@ -2939,10 +2994,29 @@ function drawData() {
 // ---- card shell: title, controls, Chart/Table switch
 function vcard(id, { title, sub = "", controls = "", body, table, legend = "", toggle = true }) {
   const mode = toggle ? D.views[id] || "chart" : "chart";
-  $(id).innerHTML = `<div class="vhead"><div class="t"><h3>${esc(title)}</h3></div>
+  const folded = foldedCards().has(id);
+  $(id).classList.toggle("folded", folded);
+  $(id).innerHTML = `<div class="vhead"><div class="t"><h3><button class="vfold" data-fold="${id}" aria-expanded="${!folded}">${esc(title)}</button></h3></div>
     <div class="vctl">${controls}${toggle ? `<span class="seg"><button data-vview="${id}|chart" class="${mode === "chart" ? "on" : ""}">Chart</button><button data-vview="${id}|table" class="${mode === "table" ? "on" : ""}">Table</button></span>` : ""}</div></div>
     ${sub ? `<div class="vsub">${sub}</div>` : ""}<div class="vbody">${mode === "chart" ? body() : tableHtml(table)}</div>${mode === "chart" ? legend : ""}`;
 }
+function foldedCards() { return new Set(storeGet("foldedCards", [])); }
+function setFolded(ids, fold) {
+  const f = foldedCards();
+  for (const id of ids) {
+    fold ? f.add(id) : f.delete(id);
+    $(id).classList.toggle("folded", fold);
+    $(id).querySelector(".vfold")?.setAttribute("aria-expanded", String(!fold));
+  }
+  storeSet("foldedCards", [...f]);
+  paintFoldAll();
+}
+function shownCards() { return [...$("dgrid").children].filter(c => !c.hidden).map(c => c.id); }
+function paintFoldAll() {
+  const f = foldedCards(), shown = shownCards();
+  $("ffold").textContent = shown.length && shown.every(id => f.has(id)) ? "Expand all" : "Collapse all";
+}
+$("ffold").onclick = () => { const shown = shownCards(); setFolded(shown, $("ffold").textContent === "Collapse all"); };
 const cardWidth = id => Math.max(260, $(id).clientWidth - 34);
 function tableHtml(t) {
   if (!t || !t.rows.length) return `<div class="vempty">Nothing to show</div>`;
@@ -2986,7 +3060,6 @@ function drawTrend(d, sets) {
   const wins = [5, 10, 20, 50].map(w => `<option value="${w}"${w === d.window ? " selected" : ""}>last ${w}</option>`).join("");
   vcard("cTrend", {
     title: "Form over time",
-    sub: `Winrate over the last ${d.window} ${noun}s`,
     controls: `<select id="twin" aria-label="Rolling window">${wins}</select>`,
     table: { head: ["#", "Date", "Result", `Rolling winrate`], num: [0, 3], rows: pts.slice().reverse().map(p => [p.n, p.date || "unknown", p.won ? "Won" : "Lost", pct(p.wr)]) },
     body: () => {
@@ -3099,7 +3172,7 @@ function drawHeat(d) {
   const cell = {};
   d.heat.forEach(h => cell[h.theirs + "|" + h.stage] = h);
   vcard("cHeat", {
-    title: "Matchups on each stage", sub: "Winrate by opponent character and stage · faded under 3 games",
+    title: "Matchups on each stage", sub: "",
     legend: chars.length ? `<div class="vlegend"><span>0%<span class="scale" style="background:linear-gradient(to right, var(--loss), var(--mid), var(--win))"></span>100%</span><span><i style="border:1px dashed var(--line)"></i>not played</span></div>` : "",
     table: { head: ["Character", "Stage", "Won", "Lost", "Winrate"], num: [2, 3, 4],
       rows: d.heat.slice().sort((a, b) => b.games - a.games).map(h => [h.theirs, h.stage, h.wins, h.losses, pct(h.winrate)]) },
@@ -3122,7 +3195,7 @@ function drawMargins(d) {
   const total = ms.reduce((a, m) => a + m.games, 0);
   const lab = m => m.margin > 0 ? `Won with ${plural(m.margin, "stock")} left` : `Lost (they had ${plural(-m.margin, "stock")} left)`;
   vcard("cMargins", {
-    title: "How close games were", sub: "Winner's stocks left · losses on the left",
+    title: "How close games were", sub: "",
     legend: total ? legendWL("You won", "You lost") : "",
     table: { head: ["Result", "Games"], num: [1], rows: ms.map(m => [lab(m), m.games]) },
     body: () => {
@@ -3142,8 +3215,8 @@ function drawMargins(d) {
       return `<svg class="viz" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Games by stocks left for the winner">
         ${cols}<line class="base" x1="${L}" x2="${W - R}" y1="${y0}" y2="${y0}"/>
         <line class="grid" x1="${sx}" x2="${sx}" y1="${T - 10}" y2="${y0 + 22}"/>
-        <text x="${(L + sx) / 2}" y="${H - 6}" text-anchor="middle">you lost · their stocks left</text>
-        <text x="${(sx + W - R) / 2}" y="${H - 6}" text-anchor="middle">you won · your stocks left</text></svg>`;
+        <text x="${(L + sx) / 2}" y="${H - 6}" text-anchor="middle">Lost</text>
+        <text x="${(sx + W - R) / 2}" y="${H - 6}" text-anchor="middle">Won</text></svg>`;
     },
   });
 }
@@ -3153,7 +3226,7 @@ function drawLengths(d) {
   const bs = d.lengths.filter((b, i) => b.games || d.lengths.slice(i).some(x => x.games) && d.lengths.slice(0, i + 1).some(x => x.games));
   const total = bs.reduce((a, b) => a + b.games, 0);
   vcard("cLengths", {
-    title: "Game length", sub: `Minutes${d.avg_seconds ? ` · average ${fmtT(Math.round(d.avg_seconds))}` : ""}`,
+    title: "Game length", sub: d.avg_seconds ? `Average ${fmtT(Math.round(d.avg_seconds))}` : "",
     table: { head: ["Length", "Games", "Won", "Lost", "Winrate"], num: [1, 2, 3, 4], rows: bs.map(b => [b.label, b.games, b.wins, b.losses, pct(b.winrate)]) },
     body: () => {
       if (!total) return `<div class="vempty">No games</div>`;
@@ -3176,7 +3249,7 @@ function drawOpponents(d) {
   const rows = d.opponents.slice().sort((a, b) => b.games - a.games || (b.last || "").localeCompare(a.last || ""));
   const shown = D.oppAll ? rows : rows.slice(0, 12);
   vcard("cOpponents", {
-    title: "Opponents", sub: "Most played first · a name opens head-to-head · the row filters this page", toggle: false,
+    title: "Opponents", sub: "", toggle: false,
     controls: rows.length > 12 ? `<button data-oppall>${D.oppAll ? "Show fewer" : `Show all ${rows.length}`}</button>` : "",
     body: () => rows.length ? `<table class="vtable"><thead><tr><th>Opponent</th><th class="n">Games</th><th></th><th class="n">Winrate</th><th class="n">Sets</th><th class="n">Last played</th></tr></thead><tbody>
       ${shown.map(r => `<tr data-fopp="${esc(r.name)}"><td>${r.id ? `<a class="link" data-h2h="${r.id}" data-name="${esc(r.name)}" title="Head-to-head">${esc(r.name)}</a>` : esc(r.name)}</td><td class="n">${r.wins}–${r.losses}</td>
@@ -3188,7 +3261,7 @@ function drawOpponents(d) {
 
 function drawRecent(d) {
   vcard("cRecent", {
-    title: "Recent sets", sub: "Your last 10 sets", toggle: false,
+    title: "Recent sets", sub: "", toggle: false,
     body: () => d.recent_sets.length ? `<table class="vtable"><tbody>${d.recent_sets.map(s => `<tr>
       <td><a class="link" data-s="${s.id}" data-label="${esc(s.label || "")}">${esc(s.label || "Set")}</a>${s.event ? `<div class="muted" style="font-size:.78rem">${esc(s.event)}</div>` : ""}</td>
       <td class="n">${s.wins}–${s.losses}</td>
@@ -3201,7 +3274,7 @@ function drawChars(d, sets) {
   if (d.mine.length < 2) { $("cChars").innerHTML = ""; return; }
   const rows = d.mine.slice().sort((a, b) => b.games - a.games), max = rows[0].games;
   vcard("cChars", {
-    title: "Characters you play", sub: "Games on each character",
+    title: "Characters you play", sub: "",
     table: { head: ["Character", "Games", "Won", "Lost", "Winrate"], num: [1, 2, 3, 4], rows: rows.map(r => [r.name, r.games, r.wins, r.losses, pct(r.winrate)]) },
     body: () => `<div class="blist">${rows.map(r => `<span class="row-hit" ${tip(plural(r.games, "game"), r.name, `${pct(r.winrate)} won (${r.wins}–${r.losses})`)}>
       <span class="nm">${esc(r.name)}</span><span class="track"><span class="b u" style="width:${(r.games / max * 100).toFixed(1)}%"></span></span><span class="v">${r.games}</span></span>`).join("")}</div>`,
@@ -3233,7 +3306,7 @@ const techGrid = (rows, them) => `<div class="vs2"><span class="h"></span><span 
 function drawTech(d) {
   const t = d.tech;
   vcard("cTech", {
-    title: "Your play", sub: t ? `From ${plural(t.mine.games, "game")} with replay stats · bold is better` : "",
+    title: "Your play", sub: "",
     table: t ? { head: ["Stat", "You", "Opponents"], num: [1, 2], rows: techCompare(t).map(r => r.slice(0, 3)) } : null,
     body: () => t ? techGrid(techCompare(t), "Opponents") : `<div class="vempty">No replay stats yet</div>`,
   });
@@ -3248,7 +3321,7 @@ function drawKills(d) {
   const t = d.tech, side = D.killSide || "mine";
   const moves = t ? (side === "mine" ? t.my_kill_moves : t.their_kill_moves) : [];
   vcard("cKills", {
-    title: "Kill moves", sub: side === "mine" ? "What you take stocks with" : "What takes your stocks",
+    title: "Kill moves", sub: "",
     controls: `<span class="seg"><button data-kside="mine" class="${side === "mine" ? "on" : ""}">Yours</button><button data-kside="theirs" class="${side === "theirs" ? "on" : ""}">Theirs</button></span>`,
     table: { head: ["Move", "Kills"], num: [1], rows: moves.map(m => [m.move, m.kills]) },
     body: () => t ? killList(moves) : `<div class="vempty">No replay stats yet</div>`,
@@ -3271,7 +3344,7 @@ async function showH2h() {
     { lbl: "Game record", val: r.games ? `${r.wins}–${r.losses}` : "-", sub: pct(r.winrate) + " won", hero: true },
     { lbl: "Set record", val: s.sets ? `${s.won}–${s.lost}` : "-", sub: s.sets ? pct(s.winrate) + " won" : "No finished sets" },
   ];
-  if (t && t.neutral_win_rate != null) kpis.push({ lbl: "Neutral wins", val: pct(t.neutral_win_rate), sub: "of openings in neutral" });
+  if (t && t.neutral_win_rate != null) kpis.push({ lbl: "Neutral wins", val: pct(t.neutral_win_rate), sub: "" });
   if (t && t.mine.l_cancel != null) kpis.push({ lbl: "L-cancels", val: pct(t.mine.l_cancel), sub: t.theirs?.l_cancel != null ? `theirs ${pct(t.theirs.l_cancel)}` : "" });
 
   const setRows = d.set_list.map(x => `<tr>
@@ -3294,19 +3367,17 @@ async function showH2h() {
     <div class="kpis">${kpis.map(k => `<div class="kpi${k.hero ? " hero" : ""}"><div class="lbl">${k.lbl}</div><div class="val">${esc(k.val)}</div><div class="sub">${esc(k.sub || "")}</div></div>`).join("")}</div>
     <div class="dgrid">
       <section class="vcard wide"><div class="vhead"><div class="t"><h3>Over time</h3></div></div>
-        <div class="vsub">Every game, oldest first${d.set_trend.length ? " · then every set" : ""}</div>
         ${games.length ? `<div class="strip">${games.map(g => `<i class="${resDot(g.won)}" ${tip(g.won ? "Won" : "Lost", `Game ${g.n}${g.date ? " · " + g.date : ""}`, `Last 5: ${pct(g.wr)}`)}></i>`).join("")}</div>` : `<div class="vempty">No finished games</div>`}
         ${d.set_trend.length ? `<div class="strip" style="margin-top:.6rem">${d.set_trend.map(x => `<i class="${resDot(x.won)}" style="width:22px" ${tip(x.won ? "Won" : "Lost", `Set ${x.n}`)}></i>`).join("")}</div>` : ""}
         ${games.length ? legendWL() : ""}</section>
       <section class="vcard wide"><div class="vhead"><div class="t"><h3>Sets</h3></div></div>
         ${setRows ? `<table class="vtable"><tbody>${setRows}</tbody></table>` : `<div class="vempty">No sets yet</div>`}</section>
       <section class="vcard wide"><div class="vhead"><div class="t"><h3>Stages</h3></div></div>
-        <div class="vsub">Picks: after a game, the loser picks the next stage</div>
         ${stageRows ? `<table class="vtable"><thead><tr><th>Stage</th><th class="n">Games</th><th></th><th class="n">Your picks</th><th class="n">Theirs</th><th class="n">Game 1</th></tr></thead><tbody>${stageRows}</tbody></table>` : `<div class="vempty">No stages</div>`}</section>
       <section class="vcard wide"><div class="vhead"><div class="t"><h3>Matchups</h3></div></div>
         ${muRows ? `<table class="vtable"><tbody>${muRows}</tbody></table>` : `<div class="vempty">No games</div>`}</section>
       <section class="vcard"><div class="vhead"><div class="t"><h3>Your play</h3></div></div>
-        ${t ? `<div class="vsub">From ${plural(t.mine.games, "game")} with replay stats · bold is better</div>${techGrid(techCompare(t), d.name)}` : `<div class="vempty">No replay stats yet</div>`}</section>
+        ${t ? `${techGrid(techCompare(t), d.name)}` : `<div class="vempty">No replay stats yet</div>`}</section>
       <section class="vcard"><div class="vhead"><div class="t"><h3>Kill moves</h3></div></div>
         ${t ? `<div class="vsub">Yours</div>${killList(t.my_kill_moves.slice(0, 5))}<div class="vsub" style="margin-top:.8rem">${esc(d.name)}'s</div>${killList(t.their_kill_moves.slice(0, 5))}` : `<div class="vempty">No replay stats yet</div>`}</section>
     </div>`;
@@ -3350,7 +3421,9 @@ document.addEventListener("scroll", hideTip, { passive: true });
 // ---- controls
 $("dataPage").addEventListener("click", e => {
   const t = e.target;
-  if (t.dataset.vview) { const [id, mode] = t.dataset.vview.split("|"); D.views[id] = mode; drawData(); }
+  const fold = t.closest("[data-fold]");
+  if (fold) { const id = fold.dataset.fold; setFolded([id], !$(id).classList.contains("folded")); }
+  else if (t.dataset.vview) { const [id, mode] = t.dataset.vview.split("|"); D.views[id] = mode; drawData(); }
   else if ("oppall" in t.dataset) { D.oppAll = !D.oppAll; drawData(); }
   else if (t.dataset.kside) { D.killSide = t.dataset.kside; drawData(); }
   else if (t.closest("[data-h2h]")) return;          // opens head-to-head (the page-wide handler)
@@ -3417,7 +3490,7 @@ $("pgo").onclick = async () => {
       <section class="vcard">${hist ? `<div class="vhead"><div class="t"><h3>Your history here</h3></div></div><table class="vtable"><tbody>${hist}</tbody></table>` : ""}
         ${factors ? `<div class="vhead" style="margin-top:.8rem"><div class="t"><h3>What moved the estimate</h3></div></div><table class="vtable"><tbody>${factors}</tbody></table>` : ""}</section>
     </div>
-    <p class="muted" style="font-size:.85rem">${quality} · Learned from ${d.trained_on} games${d.stage_mixed ? " · Stage applies to game 1 only" : ""} · Rough guide</p>`;
+    <p class="muted" style="font-size:.85rem">${quality} · ${plural(d.trained_on, "game")}</p>`;
 };
 
 // ---------- explorer (dropdowns, no SQL) ----------
