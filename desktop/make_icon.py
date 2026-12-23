@@ -21,13 +21,30 @@ def draw(size=S):
     return img
 
 
+# The square of the photo to use: its centre (x, y) in the photo's pixels and its side. Here, the fox's face.
+CROP_CENTER, CROP_SIDE = (830, 330), 660
+
+
+def from_photo(path, size=S):
+    """The cropped photo, scaled into a rounded square with the same margin and corners as draw()."""
+    src = Image.open(path).convert("RGBA")
+    side = min(CROP_SIDE, *src.size)
+    left = min(max(CROP_CENTER[0] - side // 2, 0), src.width - side)
+    top = min(max(CROP_CENTER[1] - side // 2, 0), src.height - side)
+    pad = round(size * 0.09)
+    inner = size - 2 * pad
+    face = src.crop((left, top, left + side, top + side)).resize((inner, inner), Image.LANCZOS)
+    mask = Image.new("L", (inner, inner), 0)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, inner - 1, inner - 1], radius=size * 0.2, fill=255)
+    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    img.paste(face, (pad, pad), mask)
+    return img
+
+
 def main():
     out = HERE / "assets"
     out.mkdir(exist_ok=True)
-    src = Image.open(out / "kbk.jpg").convert("RGBA")
-    side = min(src.size)                              # crop the middle square, then scale it up to S
-    left, top = (src.width - side) // 2, (src.height - side) // 2
-    big = src.crop((left, top, left + side, top + side)).resize((S, S), Image.LANCZOS)
+    big = from_photo(out / "kbk.jpg")
     big.save(out / "icon.png")
     big.save(out / "icon.ico", sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
     if sys.platform == "darwin" and shutil.which("iconutil"):

@@ -27,7 +27,7 @@ import autoimport
 from db import Game, GamePlayer, Player, Session, engine
 
 router = APIRouter()
-APP_VERSION = "0.2.2"
+APP_VERSION = "0.2.3"
 REPO = "dark7torm/slpreplayhub"
 APP_NAME = "Slippi Replay Hub"
 
