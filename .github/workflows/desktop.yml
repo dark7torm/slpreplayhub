@@ -30,7 +30,16 @@ jobs:
         env:
           SHARE_URL: ${{ secrets.SHARE_URL }}
           SHARE_KEY: ${{ secrets.SHARE_KEY }}
-        run: python -c "import json, os; u, k = os.environ['SHARE_URL'], os.environ['SHARE_KEY']; u and k and open('backend/share_config.json', 'w').write(json.dumps({'url': u, 'key': k}))"
+        shell: python
+        run: |
+          import json, os
+          url, key = os.environ.get("SHARE_URL"), os.environ.get("SHARE_KEY")
+          if url and key:
+              with open("backend/share_config.json", "w") as f:
+                  json.dump({"url": url, "key": key}, f)
+              print("share server set")
+          else:
+              print("no SHARE_URL / SHARE_KEY secrets: share links will point at the sharer's computer")
       - name: Build
         working-directory: desktop
         run: pyinstaller --noconfirm SlippiReplayHub.spec
