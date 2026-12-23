@@ -16,8 +16,11 @@ data/
 *.mp4
 *.m3u8
 *.ts
-.env
-*PRODUCT.md
+
+# Local docs
+PRODUCT.md
+ARCHITECTURE.md
+
 # Local tool settings (Claude Code, Impeccable)
 .claude/
 .impeccable/
