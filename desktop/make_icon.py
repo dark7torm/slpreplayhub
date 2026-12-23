@@ -1,4 +1,4 @@
-"""Draws the app icon (assets/icon.png) and, on macOS, assets/icon.icns. Run once; the results are committed."""
+"""Makes the app icon (assets/icon.png, from assets/kbk.jpg) and, on macOS, assets/icon.icns. Run once; the results are committed."""
 import shutil, subprocess, sys
 from pathlib import Path
 from PIL import Image, ImageDraw
@@ -24,7 +24,10 @@ def draw(size=S):
 def main():
     out = HERE / "assets"
     out.mkdir(exist_ok=True)
-    big = draw()
+    src = Image.open(out / "kbk.jpg").convert("RGBA")
+    side = min(src.size)                              # crop the middle square, then scale it up to S
+    left, top = (src.width - side) // 2, (src.height - side) // 2
+    big = src.crop((left, top, left + side, top + side)).resize((S, S), Image.LANCZOS)
     big.save(out / "icon.png")
     big.save(out / "icon.ico", sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
     if sys.platform == "darwin" and shutil.which("iconutil"):
