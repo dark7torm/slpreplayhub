@@ -3,7 +3,7 @@ import shutil, subprocess, sys
 from pathlib import Path
 from PIL import Image, ImageDraw
 
-HERE = Path(__file__).resolve().parent
+HERE = Path("kbk.jpg").resolve().parent
 S = 1024
 
 
