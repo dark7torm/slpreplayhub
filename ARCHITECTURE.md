@@ -57,6 +57,7 @@ detection), `csv` (Explorer export), `struct` (the fast replay reader), `threadi
 | **pywebview** | The native window (WebKit on macOS, Edge WebView2 on Windows) that shows the page, plus file and folder pickers |
 | **pystray** | The tray icon on Windows and Linux. On macOS the icon is built with AppKit (PyObjC, which pywebview installs) |
 | **PyInstaller** | Packs Python, the packages, Postgres and the page into `Slippi Replay Hub.app` / `.exe` |
+| **Inno Setup** (Windows tool, not a Python package) | Builds the Windows installer |
 | **Pillow** | Only for `make_icon.py`, which draws the app icon |
 
 ### Frontend
@@ -91,6 +92,7 @@ step. It uses browser features directly: `fetch`, `<dialog>`, the Popover API (d
 | `desktop/tray.py` | Menu-bar / tray icon and notifications |
 | `desktop/SlippiReplayHub.spec` | PyInstaller build recipe |
 | `desktop/build.sh`, `desktop/build.ps1` | Build scripts for macOS/Linux and Windows |
+| `desktop/make_dmg.sh`, `desktop/installer.iss` | Turn a build into a Mac disk image or a Windows installer |
 | `desktop/copy_from_docker.py` | Copies the Docker database and replays into the app |
 | `desktop/make_icon.py` | Draws the app icon |
 
@@ -318,8 +320,15 @@ with `SlippiReplayHub.spec`. The spec:
 - Produces a windowed app with no console, `Slippi Replay Hub.app` on macOS and a folder with the `.exe` on
   Windows.
 
-The builds aren't signed. Pushing a `v*` tag runs the same build on GitHub's macOS and Windows machines and
-attaches both to a release. That release is what the app's update check finds.
+To hand it out, `desktop/make_dmg.sh` copies the app without Finder/iCloud attributes, gives the whole bundle
+one ad-hoc signature (`codesign --sign -`, so macOS calls it unverified instead of damaged) and packs it with
+`hdiutil` into a disk image with an Applications shortcut. On Windows, `desktop/installer.iss` is an Inno Setup
+script that makes a per-user `Setup.exe`: no admin prompt, Start menu and desktop shortcuts, an uninstaller, and
+it removes the open-at-login registry value on uninstall. The data folder is never touched by either.
+
+The builds aren't signed with a paid certificate. Pushing a `v*` tag runs the build, `make_dmg.sh` and Inno Setup
+on GitHub's macOS and Windows machines and attaches the `.dmg` and `Setup.exe` to a release. That release is
+what the app's update check finds.
 
 ## Outside services
 

@@ -104,13 +104,28 @@ Everything the app keeps is in one folder: `~/Library/Application Support/Slippi
 | macOS | `desktop/build.sh` | `desktop/dist/Slippi Replay Hub.app` |
 | Windows | `desktop\build.ps1` | `desktop\dist\Slippi Replay Hub\Slippi Replay Hub.exe` |
 
-Each builds for the computer it runs on. To build both, push a tag such as `v0.2.0`: the GitHub Actions workflow
-in `.github/workflows/desktop.yml` builds macOS and Windows and attaches them to a release. It can also be run by
-hand from the Actions tab. The version lives in `APP_VERSION` in `backend/desktop_api.py`; the app's update check
-compares it with the newest release.
+Each builds for the computer it runs on. To turn a build into something to hand out, `desktop/make_dmg.sh` makes
+`desktop/dist/Slippi-Replay-Hub-mac.dmg` (open it, drag the app onto Applications), and on Windows
+`iscc /DAppVersion=0.2.0 desktop\installer.iss` ([Inno Setup](https://jrsoftware.org/isinfo.php)) makes
+`desktop\dist\Slippi-Replay-Hub-Setup.exe`, which installs for the current user with Start menu and desktop shortcuts.
 
-The builds aren't signed, so the first time you open the app macOS says it can't check it: right-click the app,
-choose Open, then Open again. Windows SmartScreen may ask too: More info, then Run anyway.
+### Releasing it
+
+Raise `APP_VERSION` in `backend/desktop_api.py`, commit and push, then push a matching tag:
+
+```
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+The GitHub Actions workflow in `.github/workflows/desktop.yml` builds both on GitHub's machines and attaches
+`Slippi-Replay-Hub-mac.dmg` and `Slippi-Replay-Hub-Setup.exe` to a release with install notes. Send people
+`https://github.com/dark7torm/slpreplayhub/releases/latest`. It can also be run by hand from the Actions tab (the
+files are then under the run's Artifacts). The app's update check compares `APP_VERSION` with the newest release.
+
+The builds aren't signed (that needs a paid Apple Developer ID and a Windows code-signing certificate), so the
+first open shows a warning. On macOS: try to open it once, then System Settings > Privacy & Security > Open
+Anyway. On Windows SmartScreen: More info, then Run anyway. The Mac build is for Apple silicon only.
 
 ### Opening it
 

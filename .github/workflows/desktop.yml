@@ -1,5 +1,5 @@
 # Builds the desktop app for macOS (Apple silicon) and Windows.
-# Runs when you push a tag like v0.1.0 (and attaches the builds to a GitHub release),
+# Runs when you push a tag like v0.2.0 (and attaches a Mac .dmg and a Windows Setup.exe to a GitHub release),
 # or by hand from the Actions tab (the builds are then under the run's Artifacts).
 name: Desktop app
 
@@ -15,9 +15,9 @@ jobs:
       matrix:
         include:
           - os: macos-14
-            artifact: Slippi-Replay-Hub-mac.zip
+            artifact: Slippi-Replay-Hub-mac.dmg
           - os: windows-latest
-            artifact: Slippi-Replay-Hub-windows.zip
+            artifact: Slippi-Replay-Hub-Setup.exe
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -29,18 +29,24 @@ jobs:
       - name: Build
         working-directory: desktop
         run: pyinstaller --noconfirm SlippiReplayHub.spec
-      - name: Zip (macOS)
+      - name: Disk image (macOS)
         if: runner.os == 'macOS'
-        working-directory: desktop/dist
-        run: ditto -c -k --keepParent "Slippi Replay Hub.app" "../../${{ matrix.artifact }}"
-      - name: Zip (Windows)
+        run: sh desktop/make_dmg.sh
+      - name: Installer (Windows)
         if: runner.os == 'Windows'
-        working-directory: desktop/dist
-        run: Compress-Archive -Path "Slippi Replay Hub" -DestinationPath "../../${{ matrix.artifact }}"
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path backend/desktop_api.py -Pattern 'APP_VERSION = "([^"]+)"').Matches[0].Groups[1].Value
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) {
+            choco install innosetup -y --no-progress
+            $env:PATH += ";${env:ProgramFiles(x86)}\Inno Setup 6"
+          }
+          iscc "/DAppVersion=$version" desktop/installer.iss
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
-          path: ${{ matrix.artifact }}
+          path: desktop/dist/${{ matrix.artifact }}
+          if-no-files-found: error
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -54,4 +60,13 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          files: "*.zip"
+          files: |
+            Slippi-Replay-Hub-mac.dmg
+            Slippi-Replay-Hub-Setup.exe
+          body: |
+            **Mac** (Apple silicon): download the .dmg, open it and drag Slippi Replay Hub onto Applications.
+            The first time, macOS blocks it because it isn't signed: try to open it once, then go to
+            System Settings > Privacy & Security and click Open Anyway.
+
+            **Windows**: download and run Slippi-Replay-Hub-Setup.exe. If SmartScreen warns you,
+            click More info, then Run anyway.
