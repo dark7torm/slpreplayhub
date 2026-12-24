@@ -100,14 +100,15 @@ def stop_leftover_postgres(pgdata: Path):
         pid = int(pid_file.read_text().splitlines()[0])
     except (OSError, ValueError, IndexError):
         pass
-    if pid and psutil.pid_exists(pid):
+    ours = str(Path(POSTGRES_BIN_PATH).resolve()).lower()
+    # only signal it if it really is our Postgres: after a reboot the pid can belong to another program
+    if pid and is_our_postgres(pid, ours):
         print(f"stopping a Postgres left running (pid {pid})")
         try:                                            # the clean way first: it writes everything out
             pg_ctl(["-w", "-t", "20", "-m", "fast", "stop"], pgdata=pgdata, timeout=30)
         except Exception as e:
             print(f"pg_ctl stop: {e!r}")
     # then anything still running from our own copy of Postgres: the server, or its workers left behind
-    ours = str(Path(POSTGRES_BIN_PATH).resolve()).lower()
     leftovers = []
     for p in psutil.process_iter(["pid", "exe"]):
         try:
@@ -130,6 +131,22 @@ def stop_leftover_postgres(pgdata: Path):
     if leftovers:
         psutil.wait_procs(alive, timeout=5)
         print(f"force-stopped {len(leftovers)} leftover Postgres process(es)")
+    # pgserver treats any running process with the file's pid as Postgres. After a reboot that pid can be
+    # another program's, and pgserver would hand back a server that isn't there. Remove such a stale file.
+    if pid and pid_file.exists() and not is_our_postgres(pid, ours):
+        try:
+            pid_file.unlink()
+            print(f"removed a stale postmaster.pid (pid {pid} isn't our Postgres)")
+        except OSError as e:
+            print(f"postmaster.pid: {e!r}")
+
+
+def is_our_postgres(pid: int, ours: str) -> bool:
+    import psutil
+    try:
+        return (psutil.Process(pid).exe() or "").lower().startswith(ours)
+    except (psutil.Error, OSError):
+        return False
 
 
 def slow_start_ok():
