@@ -41,7 +41,7 @@ def log_to_file(d: Path):
 def already_running() -> bool:
     """If the app is open already, bring its window forward instead of starting a second copy."""
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/api/watch", timeout=1) as r:
+        with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/api/watch", timeout=4) as r:   # a busy one is slow
             if json.load(r).get("available"):
                 req = urllib.request.Request(f"http://127.0.0.1:{PORT}/api/desktop/show", method="POST")
                 urllib.request.urlopen(req, timeout=2)
@@ -88,10 +88,72 @@ def spaceless_socket_dir():
     ps.find_suitable_socket_dir = pick
 
 
+def stop_leftover_postgres(pgdata: Path):
+    """A Postgres still running from an earlier copy of the app (closed by an installer, a crash, Task Manager)
+    is stopped before starting a fresh one: pgserver would reuse it, half-dead or not, and on Windows its
+    processes keep the log file locked. Only called once no working copy of the app answered."""
+    import psutil
+    from pgserver._commands import POSTGRES_BIN_PATH, pg_ctl
+    pid_file = pgdata / "postmaster.pid"
+    pid = None
+    try:
+        pid = int(pid_file.read_text().splitlines()[0])
+    except (OSError, ValueError, IndexError):
+        pass
+    if pid and psutil.pid_exists(pid):
+        print(f"stopping a Postgres left running (pid {pid})")
+        try:                                            # the clean way first: it writes everything out
+            pg_ctl(["-w", "-t", "20", "-m", "fast", "stop"], pgdata=pgdata, timeout=30)
+        except Exception as e:
+            print(f"pg_ctl stop: {e!r}")
+    # then anything still running from our own copy of Postgres: the server, or its workers left behind
+    ours = str(Path(POSTGRES_BIN_PATH).resolve()).lower()
+    leftovers = []
+    for p in psutil.process_iter(["pid", "exe"]):
+        try:
+            # only our bundled Postgres: the pid in a stale postmaster.pid may belong to another program by now
+            if (p.info["exe"] or "").lower().startswith(ours) and (FROZEN or p.pid == pid):
+                leftovers.append(p)
+        except (psutil.Error, OSError):
+            continue
+    for p in leftovers:
+        try:
+            p.terminate()
+        except psutil.Error:
+            pass
+    gone, alive = psutil.wait_procs(leftovers, timeout=5)
+    for p in alive:
+        try:
+            p.kill()
+        except psutil.Error:
+            pass
+    if leftovers:
+        psutil.wait_procs(alive, timeout=5)
+        print(f"force-stopped {len(leftovers)} leftover Postgres process(es)")
+
+
+def slow_start_ok():
+    """pgserver gives Postgres 10 s to start. After an unclean stop it first recovers, which took over 30 s on
+    a Windows PC; give it 2 minutes instead."""
+    import pgserver.postgres_server as ps
+    if getattr(ps.pg_ctl, "patient", False):
+        return
+    original = ps.pg_ctl
+
+    def pg_ctl(args, **kw):
+        if "start" in args:
+            kw["timeout"] = max(kw.get("timeout") or 0, 120)
+        return original(args, **kw)
+    pg_ctl.patient = True
+    ps.pg_ctl = pg_ctl
+
+
 def start_postgres(d: Path):
     import pgserver
     from sqlalchemy.engine import URL
     spaceless_socket_dir()
+    slow_start_ok()
+    stop_leftover_postgres(d / "postgres")
     srv = pgserver.get_server(d / "postgres", cleanup_mode="stop")
     uri = urlsplit(srv.get_uri())
     if uri.hostname:                         # TCP (Windows)
