@@ -9,6 +9,7 @@ Everything the app keeps is in one folder (see data_dir): the Postgres data, the
 import json
 import os
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -86,6 +87,20 @@ def spaceless_socket_dir():
         return chosen
     pick.spaceless = True
     ps.find_suitable_socket_dir = pick
+
+
+def no_console_windows():
+    """The app has no console, so Windows opens a new one for each console program it runs (pg_ctl, which
+    leaves Postgres attached to it; pg_dump and pg_restore for backups). Closing that window killed the
+    database. Start them all without one. GUI programs such as Dolphin are unaffected."""
+    if sys.platform != "win32" or getattr(subprocess.Popen, "no_console", False):
+        return
+    original = subprocess.Popen.__init__
+
+    def init(self, *args, creationflags=0, **kw):
+        original(self, *args, creationflags=creationflags | subprocess.CREATE_NO_WINDOW, **kw)
+    subprocess.Popen.__init__ = init
+    subprocess.Popen.no_console = True
 
 
 def stop_leftover_postgres(pgdata: Path):
@@ -222,6 +237,7 @@ def main():
     d = data_dir()
     if FROZEN:
         log_to_file(d)
+    no_console_windows()
     if already_running():
         return
 
