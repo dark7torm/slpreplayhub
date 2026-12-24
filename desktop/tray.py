@@ -10,6 +10,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 
 REFRESH_SECONDS = 3
 
@@ -26,6 +27,7 @@ class Tray:
     def __init__(self, name, entries, image_path=None, badge=None):
         self.name, self.entries, self.image_path, self.badge = name, entries, image_path, badge
         self.impl = None
+        self.ok = False                          # the icon is showing
 
     def badge_text(self):
         try:
@@ -51,7 +53,13 @@ class Tray:
             self.impl = _MacTray(self)
         else:
             self.impl = _PystrayTray(self)
-        self.impl.start()
+        try:
+            self.impl.start()
+            self.ok = True
+        except Exception:
+            # without a tray icon a hidden window can't be brought back, so closing it quits instead
+            traceback.print_exc()
+            return
         threading.Thread(target=self._refresh_loop, daemon=True).start()
 
     def _refresh_loop(self):
@@ -167,10 +175,17 @@ class _PystrayTray:
         def item(entry):
             if entry[0] == "separator":
                 return pystray.Menu.SEPARATOR
+            label = entry[1]
+
+            def text(_item):
+                return _text(label)
             if entry[0] == "status":
-                return pystray.MenuItem(lambda _i, e=entry: _text(e[1]), None, enabled=False)
-            return pystray.MenuItem(lambda _i, e=entry: _text(e[1]), lambda _icon, _i, e=entry: _run_bg(e[2]),
-                                    default=entry is self._first_action())
+                return pystray.MenuItem(text, None, enabled=False)
+            fn = entry[2]
+
+            def act(_icon, _item):                 # pystray wants exactly 0, 1 or 2 parameters, no extras
+                _run_bg(fn)
+            return pystray.MenuItem(text, act, default=entry is self._first_action())
 
         image = Image.open(self.tray.image_path) if self.tray.image_path else Image.new("RGB", (64, 64), "#3b6fd4")
         self.icon = pystray.Icon("slippi-replay-hub", image, self.tray.name,

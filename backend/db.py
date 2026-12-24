@@ -13,7 +13,8 @@ DATABASE_URL = os.environ.get(
 # "GMT", not "UTC": it's the same time, but Postgres knows GMT without its timezone files, and the
 # Windows build of pgserver ships without them ("invalid value for parameter TimeZone: UTC").
 engine = create_engine(DATABASE_URL, echo=False,  # echo=True prints the SQL, great for learning
-                       connect_args={"options": "-c timezone=GMT"})
+                       # connect_timeout: a half-dead Postgres would otherwise hang the start with nothing logged
+                       connect_args={"options": "-c timezone=GMT", "connect_timeout": 10})
 Session = sessionmaker(engine, expire_on_commit=False)
 
 

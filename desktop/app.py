@@ -249,6 +249,9 @@ def main():
     def on_closing():
         if state["quitting"]:
             return True
+        if not tray.ok:                              # no tray icon to reopen it from: closing quits
+            state["quitting"] = True
+            return True
         threading.Thread(target=window.hide, daemon=True).start()   # keep running in the menu bar / tray
         return False
 
